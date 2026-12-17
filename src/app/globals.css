@@ -1,0 +1,422 @@
+@import "tailwindcss";
+
+/* Tailwind's `dark:` variant follows the app theme, not the OS colour scheme.
+   Previously a light theme on a dark-mode OS picked up the `dark:` text colours
+   (pale amber / emerald on white), which made warnings and MCQ badges unreadable. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, [data-theme="midnight"], [data-theme="midnight"] *));
+
+:root {
+  --radius: 1.25rem;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+:root,
+[data-theme="light"] {
+  --background: 250 250 252;
+  --foreground: 24 24 27;
+  --card: 255 255 255;
+  --card-foreground: 24 24 27;
+  --popover: 255 255 255;
+  --popover-foreground: 24 24 27;
+  --primary: 99 102 241;
+  --primary-foreground: 255 255 255;
+  --primary-rgb: 99, 102, 241;
+  --secondary: 241 245 249;
+  --secondary-foreground: 51 65 85;
+  --muted: 244 244 245;
+  --muted-foreground: 113 113 122;
+  --accent: 238 242 255;
+  --accent-foreground: 67 56 202;
+  --destructive: 239 68 68;
+  --destructive-foreground: 255 255 255;
+  --border: 228 228 231;
+  --input: 228 228 231;
+  --ring: 99 102 241;
+  --glow: 99 102 241;
+  --scroll-arrow-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 6.6 5 3.6l3 3' fill='none' stroke='%236366f1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.4 5 6.4l3-3' fill='none' stroke='%236366f1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M6.6 2 3.6 5l3 3' fill='none' stroke='%236366f1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.4 2l3 3-3 3' fill='none' stroke='%236366f1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+[data-theme="dark"] {
+  --background: 18 18 22;
+  --foreground: 244 244 245;
+  --card: 28 28 34;
+  --card-foreground: 244 244 245;
+  --popover: 28 28 34;
+  --popover-foreground: 244 244 245;
+  --primary: 129 140 248;
+  --primary-foreground: 15 15 20;
+  --primary-rgb: 129, 140, 248;
+  --secondary: 39 39 48;
+  --secondary-foreground: 212 212 216;
+  --muted: 39 39 48;
+  --muted-foreground: 161 161 170;
+  --accent: 49 46 72;
+  --accent-foreground: 199 210 254;
+  --destructive: 248 113 113;
+  --destructive-foreground: 15 15 20;
+  --border: 48 48 58;
+  --input: 48 48 58;
+  --ring: 129 140 248;
+  --glow: 129 140 248;
+  --scroll-arrow-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 6.6 5 3.6l3 3' fill='none' stroke='%23818cf8' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.4 5 6.4l3-3' fill='none' stroke='%23818cf8' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M6.6 2 3.6 5l3 3' fill='none' stroke='%23818cf8' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.4 2l3 3-3 3' fill='none' stroke='%23818cf8' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+[data-theme="midnight"] {
+  --background: 8 6 16;
+  --foreground: 240 238 255;
+  --card: 18 14 32;
+  --card-foreground: 240 238 255;
+  --popover: 18 14 32;
+  --popover-foreground: 240 238 255;
+  --primary: 167 139 250;
+  --primary-foreground: 20 10 40;
+  --primary-rgb: 167, 139, 250;
+  --secondary: 36 28 58;
+  --secondary-foreground: 220 210 255;
+  --muted: 30 24 50;
+  --muted-foreground: 160 150 190;
+  --accent: 55 40 95;
+  --accent-foreground: 210 190 255;
+  --destructive: 244 114 182;
+  --destructive-foreground: 20 10 40;
+  --border: 48 36 80;
+  --input: 48 36 80;
+  --ring: 167 139 250;
+  --glow: 167 139 250;
+  --scroll-arrow-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 6.6 5 3.6l3 3' fill='none' stroke='%23a78bfa' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.4 5 6.4l3-3' fill='none' stroke='%23a78bfa' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M6.6 2 3.6 5l3 3' fill='none' stroke='%23a78bfa' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.4 2l3 3-3 3' fill='none' stroke='%23a78bfa' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+[data-theme="haze"] {
+  --background: 236 245 248;
+  --foreground: 30 50 60;
+  --card: 255 255 255;
+  --card-foreground: 30 50 60;
+  --popover: 255 255 255;
+  --popover-foreground: 30 50 60;
+  --primary: 20 184 166;
+  --primary-foreground: 255 255 255;
+  --primary-rgb: 20, 184, 166;
+  --secondary: 224 242 241;
+  --secondary-foreground: 15 80 80;
+  --muted: 230 240 243;
+  --muted-foreground: 90 120 130;
+  --accent: 204 251 241;
+  --accent-foreground: 15 118 110;
+  --destructive: 239 68 68;
+  --destructive-foreground: 255 255 255;
+  --border: 180 210 215;
+  --input: 180 210 215;
+  --ring: 20 184 166;
+  --glow: 20 184 166;
+  --scroll-arrow-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 6.6 5 3.6l3 3' fill='none' stroke='%230f9e94' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.4 5 6.4l3-3' fill='none' stroke='%230f9e94' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M6.6 2 3.6 5l3 3' fill='none' stroke='%230f9e94' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.4 2l3 3-3 3' fill='none' stroke='%230f9e94' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+@theme inline {
+  --color-background: rgb(var(--background));
+  --color-foreground: rgb(var(--foreground));
+  --color-card: rgb(var(--card));
+  --color-card-foreground: rgb(var(--card-foreground));
+  --color-popover: rgb(var(--popover));
+  --color-popover-foreground: rgb(var(--popover-foreground));
+  --color-primary: rgb(var(--primary));
+  --color-primary-foreground: rgb(var(--primary-foreground));
+  --color-secondary: rgb(var(--secondary));
+  --color-secondary-foreground: rgb(var(--secondary-foreground));
+  --color-muted: rgb(var(--muted));
+  --color-muted-foreground: rgb(var(--muted-foreground));
+  --color-accent: rgb(var(--accent));
+  --color-accent-foreground: rgb(var(--accent-foreground));
+  --color-destructive: rgb(var(--destructive));
+  --color-destructive-foreground: rgb(var(--destructive-foreground));
+  --color-border: rgb(var(--border));
+  --color-input: rgb(var(--input));
+  --color-ring: rgb(var(--ring));
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 0.25rem);
+  --radius-sm: calc(var(--radius) - 0.5rem);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+/* Base layer so Tailwind border-colour utilities (border-primary/40,
+   border-amber-600/40…) can override the default border colour. Unlayered
+   rules beat @layer utilities and used to flatten every themed border. */
+@layer base {
+  *,
+  ::after,
+  ::before {
+    border-color: rgb(var(--border));
+  }
+}
+
+/* NOTE: no CSS `scroll-behavior: smooth` on html / overflow containers.
+   It fights the JS momentum scroller (each per-frame write restarts a native
+   smooth animation, which is what made wheel scrolling stall and jump).
+   Explicit `scrollIntoView({ behavior: "smooth" })` calls still animate. */
+
+/* Firefox (no ::-webkit-scrollbar support): themed standard scrollbars.
+   Browsers that do support the pseudo-elements must NOT get scrollbar-color /
+   scrollbar-width, otherwise they ignore the custom themed scrollbar below. */
+@supports not selector(::-webkit-scrollbar) {
+  html,
+  .overflow-auto,
+  .overflow-y-auto,
+  .overflow-x-auto {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--primary) / 0.5) rgb(var(--muted) / 0.6);
+  }
+}
+
+body {
+  background-color: rgb(var(--background));
+  color: rgb(var(--foreground));
+  font-family: var(--font-sans);
+  min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+}
+
+[data-theme="haze"] body {
+  background-image:
+    radial-gradient(ellipse 80% 50% at 20% -10%, rgba(20, 184, 166, 0.12), transparent),
+    radial-gradient(ellipse 60% 40% at 80% 110%, rgba(56, 189, 248, 0.1), transparent);
+}
+
+[data-theme="midnight"] body {
+  background-image:
+    radial-gradient(ellipse 70% 40% at 50% -20%, rgba(167, 139, 250, 0.15), transparent);
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--ring));
+  outline-offset: 2px;
+}
+
+::selection {
+  background-color: rgb(var(--primary) / 0.25);
+}
+
+/* ─── Themed scrollbars (site-styled, not the OS default) ─────────── */
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+::-webkit-scrollbar-track {
+  background: rgb(var(--muted) / 0.55);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--primary) / 0.42);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  min-height: 36px;
+  min-width: 36px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--primary) / 0.68);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:active {
+  background: rgb(var(--primary) / 0.85);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-corner,
+::-webkit-scrollbar-resizer {
+  background: transparent;
+}
+
+/* Arrow buttons at both ends of every themed scrollbar */
+::-webkit-scrollbar-button:single-button {
+  display: block;
+  width: 11px;
+  height: 11px;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 8px 8px;
+  border-radius: 999px;
+  transition: background-color 0.15s ease;
+}
+::-webkit-scrollbar-button:single-button:hover {
+  background-color: rgb(var(--primary) / 0.16);
+}
+::-webkit-scrollbar-button:single-button:active {
+  background-color: rgb(var(--primary) / 0.3);
+}
+::-webkit-scrollbar-button:single-button:vertical:decrement {
+  background-image: var(--scroll-arrow-up);
+}
+::-webkit-scrollbar-button:single-button:vertical:increment {
+  background-image: var(--scroll-arrow-down);
+}
+::-webkit-scrollbar-button:single-button:horizontal:decrement {
+  background-image: var(--scroll-arrow-left);
+}
+::-webkit-scrollbar-button:single-button:horizontal:increment {
+  background-image: var(--scroll-arrow-right);
+}
+
+/* Horizontal scroll rows (bundle papers bar): a slim, themed pill rail */
+.scroll-row {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 0.6rem;
+  scroll-padding-inline: 0.25rem;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.scroll-row::-webkit-scrollbar {
+  height: 13px;
+}
+.scroll-row::-webkit-scrollbar-button:single-button {
+  width: 13px;
+  height: 13px;
+  background-size: 8px 8px;
+}
+.scroll-row::-webkit-scrollbar-track {
+  background: rgb(var(--muted) / 0.7);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.scroll-row::-webkit-scrollbar-thumb {
+  background: rgb(var(--primary) / 0.45);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.scroll-row::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--primary) / 0.72);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .scroll-row {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--primary) / 0.5) rgb(var(--muted) / 0.7);
+  }
+}
+
+/* Vertical panel scrollbars (sticky left column): slim and theme-tinted */
+.scroll-panel {
+  overscroll-behavior: contain;
+}
+.scroll-panel::-webkit-scrollbar {
+  width: 13px;
+}
+.scroll-panel::-webkit-scrollbar-button:single-button {
+  width: 13px;
+  height: 13px;
+  background-size: 8px 8px;
+}
+.scroll-panel::-webkit-scrollbar-track {
+  background: rgb(var(--muted) / 0.55);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.scroll-panel::-webkit-scrollbar-thumb {
+  background: rgb(var(--primary) / 0.45);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.scroll-panel::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--primary) / 0.72);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .scroll-panel {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--primary) / 0.5) rgb(var(--muted) / 0.6);
+  }
+}
+
+.glass {
+  background: rgb(var(--card) / 0.75);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgb(var(--border) / 0.5);
+}
+
+.page-selected {
+  box-shadow:
+    0 0 0 2px rgb(var(--primary)),
+    0 0 16px rgb(var(--primary) / 0.35);
+}
+
+
+/* ─── Motion / scroll comfort ─────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Collapsible sections animated by Framer Motion on small screens but always
+   expanded on xl+ where the side column is permanently visible. */
+@media (min-width: 1280px) {
+  .options-collapse {
+    height: auto !important;
+    opacity: 1 !important;
+    overflow: visible !important;
+  }
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  overscroll-behavior-y: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Momentum scrolling on overflow regions (handled by SmoothScroll; no CSS
+   scroll-behavior so per-frame writes stay instant and buttery) */
+.overflow-auto,
+.overflow-y-auto,
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+/* Safe areas (notched phones / home indicator) */
+.safe-pb {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+.safe-pt {
+  padding-top: env(safe-area-inset-top);
+}
+
+/* Larger tap targets on coarse pointers (switches keep their pill size) */
+@media (pointer: coarse) {
+  button:not([role="switch"]), a, [role="button"] {
+    min-height: 2.5rem;
+  }
+}
+
+/* Prevent pull-to-refresh fighting drag-select on page grid */
+.touch-pan-y {
+  touch-action: pan-y;
+}
+.touch-manipulation {
+  touch-action: manipulation;
+}
