@@ -109,13 +109,16 @@ const RANGE_RE = /^(\d+)(?:[-–](\d+))?$/;
  *
  * Syntax:
  *   - whitespace, commas, semicolons and newlines separate tokens
- *   - `N` or `N-M` is a page (or inclusive page range) within a file
+ *   - `N` or `N-M` is a page (or inclusive page range) within a file; a lone
+ *     `*` means every page of the current file
  *   - when several files are loaded, prefix tokens with the 1-based file
  *     number or its alias: `2:1-4`, `Chapter 5:1-3`
  *   - a line may start with a file prefix that applies to every token on that
  *     line: `2: 1-3 7 9-10`
  *   - `#` starts a comment that runs to the end of the line
  *   - a line that is only a file prefix (`2:`) means all pages of that file
+ *   - forgiving extras: unicode dashes, spaces around dashes (`1 - 4`), an
+ *     optional `p`/`pg`/`page` prefix (`p3`, `p1-4`) and trailing full stops
  */
 export function parseOrderText(text: string, sources: MergeSource[]): ParseOrderResult {
   const items: OrderItem[] = [];
@@ -125,8 +128,18 @@ export function parseOrderText(text: string, sources: MergeSource[]): ParseOrder
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   for (let li = 0; li < lines.length; li += 1) {
     const lineNo = li + 1;
-    const raw = lines[li].replace(/#.*$/, "").trim();
+    // Forgiving normalisation: unify dashes, glue spaces around a range
+    // ("1 - 4" -> "1-4") and drop full stops that end a token.
+    let raw = lines[li]
+      .replace(/#.*$/, "")
+      .replace(/[–—−]/g, "-")
+      .replace(/(\d)\s*-\s*(\d)/g, "$1-$2")
+      .replace(/\s+/g, " ")
+      .trim();
     if (!raw) continue;
+    // A line like "2 - 4" (no file prefix) can end up looking like a range
+    // once trimmed, which is what we want; strip a trailing "." though.
+    raw = raw.replace(/\.(?=\s|$)/g, "");
 
     let lineSource: MergeSource | null = null;
     let rest = raw;
@@ -142,6 +155,11 @@ export function parseOrderText(text: string, sources: MergeSource[]): ParseOrder
           ok: false,
           error: `Line ${lineNo}: there is no file ${prefix} (loaded files: 1–${sources.length}).`,
         };
+      } else if (/^[^:]+:$/.test(raw)) {
+        return {
+          ok: false,
+          error: `Line ${lineNo}: file "${prefix}" was not found. Use a file number (1–${sources.length}) or its name before the colon.`,
+        };
       }
     }
 
@@ -153,7 +171,7 @@ export function parseOrderText(text: string, sources: MergeSource[]): ParseOrder
       }
       return {
         ok: false,
-        error: `Line ${lineNo}: file "${raw.replace(/:$/, "").trim()}" was not found.`,
+        error: `Line ${lineNo}: file "${raw.replace(/:$/, "").trim()}" was not found. Use a file number (1–${sources.length}) or its name before the colon.`,
       };
     }
 
@@ -187,11 +205,19 @@ export function parseOrderText(text: string, sources: MergeSource[]): ParseOrder
         }
       }
 
-      const m = RANGE_RE.exec(rangePart);
+      if (rangePart === "" || rangePart === "*") {
+        // "2:" or "2:*" (or just "*" with one file): every page of that file.
+        items.push(...allItemsForSource(source.id, source.totalPages));
+        continue;
+      }
+
+      // Optional "p", "pg", "page" prefix ("p3", "pg 1-4").
+      const cleaned = rangePart.replace(/^(?:page|pg|p)\.?/i, "");
+      const m = RANGE_RE.exec(cleaned);
       if (!m) {
         return {
           ok: false,
-          error: `Line ${lineNo}: cannot read "${token}". Use a page number (3) or a range (1-4).`,
+          error: `Line ${lineNo}: cannot read "${token}". Use a page number (3), a range (1-4) or * for every page.`,
         };
       }
       const start = parseInt(m[1], 10);
@@ -217,7 +243,7 @@ export function parseOrderText(text: string, sources: MergeSource[]): ParseOrder
   }
 
   if (items.length === 0) {
-    return { ok: false, error: "No pages listed yet." };
+    return { ok: false, error: "No pages listed yet — type a file number and page, e.g. 1:1-4." };
   }
   return { ok: true, items };
 }
@@ -231,7 +257,17 @@ export function serializeOrder(items: OrderItem[], sources: MergeSource[]): stri
   if (items.length === 0) return "";
   const byId = new Map(sources.map((s) => [s.id, s]));
   const multi = sources.length > 1;
-  const tokens: string[] = [];
+  // With several files each run of consecutive pages from the same file gets
+  // its own line — `1:1-10` / `2:1-8` is much easier to scan than one long
+  // wrapped line. With a single file the ranges wrap at ~78 characters.
+  const lines: string[] = [];
+  let line = "";
+  let lineFile = -1;
+
+  const flush = () => {
+    if (line) lines.push(line);
+    line = "";
+  };
 
   let i = 0;
   while (i < items.length) {
@@ -251,21 +287,18 @@ export function serializeOrder(items: OrderItem[], sources: MergeSource[]): stri
     }
     const range = startPage === endPage ? `${startPage}` : `${startPage}-${endPage}`;
     const prefix = multi ? (fileNo > 0 ? `${fileNo}:` : "") : "";
-    tokens.push(`${prefix}${range}`);
+    const token = `${prefix}${range}`;
+    if (multi && fileNo !== lineFile) {
+      flush();
+      lineFile = fileNo;
+    }
+    if (line && line.length + 1 + token.length > 78) {
+      flush();
+    }
+    line = line ? `${line} ${token}` : token;
     i = j;
   }
-
-  const lines: string[] = [];
-  let line = "";
-  for (const tok of tokens) {
-    if (line && line.length + 1 + tok.length > 78) {
-      lines.push(line);
-      line = tok;
-    } else {
-      line = line ? `${line} ${tok}` : tok;
-    }
-  }
-  if (line) lines.push(line);
+  flush();
   return lines.join("\n");
 }
 

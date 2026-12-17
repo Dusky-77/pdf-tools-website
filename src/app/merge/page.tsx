@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -11,6 +12,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -42,7 +44,10 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { cn, formatBytes, safeFilename } from "@/lib/utils";
-import { renderAllThumbnails } from "@/lib/pdf-preview";
+import {
+  createThumbnailQueue,
+  type ThumbnailQueue,
+} from "@/lib/pdf-preview";
 import {
   type MergeSource,
   type OrderItem,
@@ -58,6 +63,8 @@ import {
 } from "@/lib/merge-logic";
 
 const MAX_FILE_BYTES = 200 * 1024 * 1024;
+/** Thumbnail width in CSS pixels × DPR budget; small enough to stay cheap. */
+const THUMB_WIDTH = 144;
 
 const SOURCE_COLORS = [
   { dot: "bg-sky-500", badge: "bg-sky-600", bottom: "bg-sky-600/90 text-white" },
@@ -76,6 +83,17 @@ type Source = MergeSource & {
   colorIndex: number;
 };
 
+/** Grid geometry snapshot taken once when a drag starts (document coords). */
+type GridMetrics = {
+  left: number;
+  top: number;
+  cols: number;
+  cardW: number;
+  cardH: number;
+  gapX: number;
+  gapY: number;
+};
+
 type DragInternal = {
   uid: string;
   pointerId: number;
@@ -85,12 +103,12 @@ type DragInternal = {
   y: number;
   active: boolean;
   pos: number;
+  restCount: number;
+  metrics: GridMetrics | null;
 };
 
-type DragView = {
+type DragState = {
   uid: string;
-  x: number;
-  y: number;
   pos: number;
 };
 
@@ -101,11 +119,222 @@ type MergeResult = {
   pages: number;
 };
 
+/**
+ * Subscribe to a page thumbnail. When `targetRef` points at a DOM node the
+ * thumbnail is only requested while the card is near the viewport, so large
+ * documents render lazily as you scroll instead of all at once.
+ */
+function usePageThumb(
+  queue: ThumbnailQueue | undefined,
+  pageIndex: number,
+  targetRef: RefObject<Element | null> | null
+): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!queue) return;
+    let unsub: (() => void) | null = null;
+    const el = targetRef?.current ?? null;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      unsub = queue.request(pageIndex, setUrl);
+      return () => unsub?.();
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            if (!unsub) unsub = queue.request(pageIndex, setUrl);
+          } else if (unsub) {
+            unsub();
+            unsub = null;
+          }
+        }
+      },
+      { rootMargin: "600px 0px" }
+    );
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      unsub?.();
+    };
+  }, [queue, pageIndex, targetRef]);
+
+  return url;
+}
+
+type PageCardProps = {
+  uid: string;
+  pageIndex: number;
+  sourceName: string;
+  sourceNumber: number;
+  colorIndex: number;
+  queue: ThumbnailQueue | undefined;
+  onPointerDown: (e: ReactPointerEvent<HTMLDivElement>, uid: string) => void;
+  onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>, uid: string) => void;
+  onRemove: (uid: string) => void;
+};
+
+/**
+ * A single page card, memoized: moving the drag ghost or typing in the order
+ * box no longer re-renders every card in the grid.
+ */
+const PageCard = memo(function PageCard({
+  uid,
+  pageIndex,
+  sourceName,
+  sourceNumber,
+  colorIndex,
+  queue,
+  onPointerDown,
+  onKeyDown,
+  onRemove,
+}: PageCardProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const thumb = usePageThumb(queue, pageIndex, cardRef);
+  const color = SOURCE_COLORS[colorIndex % SOURCE_COLORS.length];
+  const pageNumber = pageIndex + 1;
+
+  return (
+    <div
+      ref={cardRef}
+      data-uid={uid}
+      role="button"
+      tabIndex={0}
+      aria-label={`Page ${pageNumber} of file ${sourceNumber}, ${sourceName}. Drag to reorder, arrow keys move it, Delete removes it.`}
+      onPointerDown={(e) => onPointerDown(e, uid)}
+      onKeyDown={(e) => onKeyDown(e, uid)}
+      className={cn(
+        "group relative flex aspect-[3/4] min-h-[4.5rem] cursor-grab touch-manipulation select-none flex-col overflow-hidden rounded-xl border border-border/60 bg-muted/20 text-left shadow-sm transition-[border-color] duration-150 hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:cursor-grabbing sm:min-h-0"
+      )}
+    >
+      <div className="relative w-full flex-1 overflow-hidden bg-white dark:bg-zinc-900">
+        {thumb ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={thumb}
+            alt=""
+            decoding="async"
+            className="pointer-events-none h-full w-full select-none object-contain object-top"
+            draggable={false}
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground/50">
+            …
+          </div>
+        )}
+      </div>
+
+      <span
+        className={cn(
+          "pointer-events-none absolute left-1.5 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-[10px] font-bold text-white shadow-sm",
+          color.badge
+        )}
+      >
+        {sourceNumber}
+      </span>
+
+      <button
+        type="button"
+        aria-label={`Remove page ${pageNumber} of ${sourceName} from the merged PDF`}
+        title="Remove from merged PDF"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          onRemove(uid);
+        }}
+        className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-md bg-background/95 text-muted-foreground opacity-100 shadow-sm transition-colors hover:bg-destructive hover:text-destructive-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 sm:focus-visible:opacity-100"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+
+      <span
+        data-drag-handle
+        title="Drag to reorder"
+        aria-hidden="true"
+        className="absolute right-8 top-1 flex h-6 w-6 touch-none cursor-grab items-center justify-center rounded-md border border-border/60 bg-background/95 text-muted-foreground shadow-sm opacity-100 [@media(pointer:fine)]:opacity-0 [@media(pointer:fine)]:group-hover:opacity-100 [@media(pointer:fine)]:group-focus-within:opacity-100"
+      >
+        <GripVertical className="h-3.5 w-3.5" />
+      </span>
+
+      <div
+        className={cn(
+          "pointer-events-none flex items-center justify-center py-0.5 text-[10px] font-semibold",
+          color.bottom
+        )}
+      >
+        {sourceNumber} · p{pageNumber}
+      </div>
+    </div>
+  );
+});
+
+/** Floating card that follows the pointer while dragging. Positioned via a
+ *  direct DOM transform so pointer moves never re-render React. */
+function DragGhost({
+  ghostRef,
+  queue,
+  pageIndex,
+  sourceNumber,
+}: {
+  ghostRef: RefObject<HTMLDivElement | null>;
+  queue: ThumbnailQueue | undefined;
+  pageIndex: number;
+  sourceNumber: number;
+}) {
+  const thumb = usePageThumb(queue, pageIndex, null);
+  return (
+    <div ref={ghostRef} className="pointer-events-none fixed left-0 top-0 z-[100]">
+      <div className="w-28 -translate-x-1/2 -translate-y-1/2 rotate-3 overflow-hidden rounded-xl border border-primary/60 bg-card shadow-xl shadow-primary/25 sm:w-32">
+        <div className="relative aspect-[3/4] w-full overflow-hidden bg-white dark:bg-zinc-900">
+          {thumb ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={thumb}
+              alt=""
+              decoding="async"
+              className="h-full w-full object-contain object-top"
+              draggable={false}
+            />
+          ) : (
+            <div className="flex h-full items-center justify-center text-xs text-muted-foreground/50">
+              …
+            </div>
+          )}
+        </div>
+        <div className="flex items-center justify-center bg-primary py-1 text-[10px] font-semibold text-primary-foreground">
+          {sourceNumber} · p{pageIndex + 1}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Work out the insertion slot from cached grid geometry — no DOM reads or
+ * `getBoundingClientRect` calls per pointer move. `curPos` is the placeholder
+ * position among the `restCount` cards (the dragged card excluded), so rest
+ * card `i` currently sits at slot `i < curPos ? i : i + 1`.
+ */
+function computeInsertPos(
+  px: number,
+  py: number,
+  curPos: number,
+  restCount: number,
+  m: GridMetrics
+): number {
+  for (let i = 0; i < restCount; i += 1) {
+    const slot = i < curPos ? i : i + 1;
+    const top = m.top + Math.floor(slot / m.cols) * (m.cardH + m.gapY);
+    const left = m.left + (slot % m.cols) * (m.cardW + m.gapX);
+    if (py < top) return i;
+    if (py <= top + m.cardH && px < left + m.cardW / 2) return i;
+  }
+  return restCount;
+}
+
 export default function MergePage() {
   const [sources, setSources] = useState<Source[]>([]);
   const [order, setOrder] = useState<OrderItem[]>([]);
-  const [thumbs, setThumbs] = useState<Record<string, string>>({});
-  const [thumbProgress, setThumbProgress] = useState<Record<string, number>>({});
   // The text panel shows the serialised order until the user types; then
   // `draftText` holds their edits until they apply or revert them.
   const [draftText, setDraftText] = useState("");
@@ -116,16 +345,34 @@ export default function MergePage() {
   const [progress, setProgress] = useState(0);
   const [result, setResult] = useState<MergeResult | null>(null);
   const [outputName, setOutputName] = useState("");
-  const [drag, setDrag] = useState<DragView | null>(null);
+  const [drag, setDrag] = useState<DragState | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragInternal | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
+  const ghostRef = useRef<HTMLDivElement>(null);
+  // Thumbnail queues live in state so cards can read them during render; the
+  // ref is only used by event handlers and the unmount cleanup.
+  const [queues, setQueues] = useState<Map<string, ThumbnailQueue>>(
+    () => new Map()
+  );
+  const queuesCleanupRef = useRef(queues);
+  const orderRef = useRef(order);
+
+  useEffect(() => {
+    queuesCleanupRef.current = queues;
+  }, [queues]);
+
+  useEffect(() => {
+    orderRef.current = order;
+  }, [order]);
 
   useEffect(() => {
     return () => {
       dragCleanupRef.current?.();
+      queuesCleanupRef.current.forEach((q) => q.destroy());
+      queuesCleanupRef.current.clear();
     };
   }, []);
 
@@ -209,6 +456,14 @@ export default function MergePage() {
             continue;
           }
           const id = crypto.randomUUID();
+          // Thumbnails are NOT rendered up-front: each card asks the queue for
+          // its page only when it scrolls into view (see usePageThumb).
+          const queue = createThumbnailQueue(buf.slice(0), totalPages, THUMB_WIDTH);
+          setQueues((prev) => {
+            const next = new Map(prev);
+            next.set(id, queue);
+            return next;
+          });
           setSources((prev) => {
             const usedColors = new Set(prev.map((s) => s.colorIndex));
             let colorIndex = 0;
@@ -239,27 +494,6 @@ export default function MergePage() {
           setResult(null);
           setTextDirty(false);
           added += 1;
-
-          // Thumbnails render in the background from their own buffer copy.
-          setThumbProgress((p) => ({ ...p, [id]: 1 }));
-          renderAllThumbnails(buf.slice(0), totalPages, 160, 2, (done, total) => {
-            setThumbProgress((p) => ({
-              ...p,
-              [id]: Math.round((done / total) * 100),
-            }));
-          })
-            .then((urls) => {
-              setThumbs((prev) => {
-                const next = { ...prev };
-                urls.forEach((u, i) => {
-                  next[`${id}:${i}`] = u;
-                });
-                return next;
-              });
-            })
-            .catch((err) => {
-              console.warn("Thumbnail error", err);
-            });
         } catch (e) {
           console.error(e);
           toast.error(`Failed to read ${f.name}`);
@@ -303,30 +537,25 @@ export default function MergePage() {
 
   const removeSource = (sourceId: string) => {
     if (isProcessing) return;
+    queuesCleanupRef.current.get(sourceId)?.destroy();
+    setQueues((prev) => {
+      if (!prev.has(sourceId)) return prev;
+      const next = new Map(prev);
+      next.delete(sourceId);
+      return next;
+    });
     setSources((prev) => prev.filter((s) => s.id !== sourceId));
     setOrder((prev) => prev.filter((it) => sourceIdOf(it.pageId) !== sourceId));
-    setThumbs((prev) => {
-      const next: Record<string, string> = {};
-      for (const [k, v] of Object.entries(prev)) {
-        if (!k.startsWith(`${sourceId}:`)) next[k] = v;
-      }
-      return next;
-    });
-    setThumbProgress((prev) => {
-      const next = { ...prev };
-      delete next[sourceId];
-      return next;
-    });
     setResult(null);
     setTextDirty(false);
   };
 
   const clearAll = () => {
     if (isProcessing) return;
+    queuesCleanupRef.current.forEach((q) => q.destroy());
+    setQueues(new Map());
     setSources([]);
     setOrder([]);
-    setThumbs({});
-    setThumbProgress({});
     setResult(null);
     setTextDirty(false);
     setDraftText("");
@@ -356,27 +585,33 @@ export default function MergePage() {
   // Per-page edits (remove / keyboard move / apply text order)
   // ---------------------------------------------------------------------
 
-  const removeItem = (uid: string) => {
-    if (isProcessing) return;
-    setOrder((prev) => prev.filter((it) => it.uid !== uid));
-    setResult(null);
-    setTextDirty(false);
-  };
+  const removeItem = useCallback(
+    (uid: string) => {
+      if (isProcessing) return;
+      setOrder((prev) => prev.filter((it) => it.uid !== uid));
+      setResult(null);
+      setTextDirty(false);
+    },
+    [isProcessing]
+  );
 
-  const moveBy = (uid: string, delta: number) => {
-    if (isProcessing) return;
-    setOrder((prev) => {
-      const idx = prev.findIndex((it) => it.uid === uid);
-      const nextIdx = idx + delta;
-      if (idx < 0 || nextIdx < 0 || nextIdx >= prev.length) return prev;
-      const copy = [...prev];
-      const [item] = copy.splice(idx, 1);
-      copy.splice(nextIdx, 0, item);
-      return copy;
-    });
-    setResult(null);
-    setTextDirty(false);
-  };
+  const moveBy = useCallback(
+    (uid: string, delta: number) => {
+      if (isProcessing) return;
+      setOrder((prev) => {
+        const idx = prev.findIndex((it) => it.uid === uid);
+        const nextIdx = idx + delta;
+        if (idx < 0 || nextIdx < 0 || nextIdx >= prev.length) return prev;
+        const copy = [...prev];
+        const [item] = copy.splice(idx, 1);
+        copy.splice(nextIdx, 0, item);
+        return copy;
+      });
+      setResult(null);
+      setTextDirty(false);
+    },
+    [isProcessing]
+  );
 
   const applyTextOrder = () => {
     if (!parsed || !parsed.ok) return;
@@ -390,114 +625,166 @@ export default function MergePage() {
   // Pointer drag-and-drop reordering
   // ---------------------------------------------------------------------
 
-  const handleCardPointerDown = (
-    e: ReactPointerEvent<HTMLDivElement>,
-    uid: string
-  ) => {
-    if (isProcessing || loadingFiles || dragRef.current) return;
-    const target = e.target as HTMLElement;
-    if (target.closest("button")) return;
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    // On touch screens only the grip handle starts a drag so the page can
-    // still be scrolled by swiping over the cards.
-    if (e.pointerType === "touch" && !target.closest("[data-drag-handle]")) {
-      return;
-    }
-    e.preventDefault();
+  const handleCardPointerDown = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>, uid: string) => {
+      if (isProcessing || loadingFiles || dragRef.current) return;
+      const target = e.target as HTMLElement;
+      if (target.closest("button")) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      // On touch screens only the grip handle starts a drag so the page can
+      // still be scrolled by swiping over the cards.
+      if (e.pointerType === "touch" && !target.closest("[data-drag-handle]")) {
+        return;
+      }
+      e.preventDefault();
 
-    const current: DragInternal = {
-      uid,
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      x: e.clientX,
-      y: e.clientY,
-      active: false,
-      pos: 0,
-    };
-    dragRef.current = current;
+      const current: DragInternal = {
+        uid,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        x: e.clientX,
+        y: e.clientY,
+        active: false,
+        pos: 0,
+        restCount: Math.max(0, orderRef.current.length - 1),
+        metrics: null,
+      };
+      dragRef.current = current;
+      let rafId = 0;
 
-    const computeInsertPos = (clientX: number, clientY: number): number => {
-      const grid = gridRef.current;
-      if (!grid) return 0;
-      const cards = grid.querySelectorAll<HTMLElement>("[data-uid]");
-      let seen = 0;
-      for (const el of Array.from(cards)) {
-        if (el.dataset.uid === uid) continue;
-        const r = el.getBoundingClientRect();
-        if (clientY < r.top) return seen;
-        if (clientY <= r.bottom && clientX < r.left + r.width / 2) {
-          return seen;
+      /** Snapshot the grid geometry once per drag (document coordinates). */
+      const measureGrid = (): GridMetrics | null => {
+        const grid = gridRef.current;
+        if (!grid) return null;
+        const cs = getComputedStyle(grid);
+        const cols = cs.gridTemplateColumns.split(" ").filter(Boolean).length || 1;
+        const gapX = parseFloat(cs.columnGap) || 0;
+        const gapY = parseFloat(cs.rowGap) || 0;
+        const first = grid.querySelector<HTMLElement>("[data-uid]");
+        if (!first) return null;
+        const r = first.getBoundingClientRect();
+        const gr = grid.getBoundingClientRect();
+        return {
+          left: gr.left + (parseFloat(cs.paddingLeft) || 0) + window.scrollX,
+          top: gr.top + (parseFloat(cs.paddingTop) || 0) + window.scrollY,
+          cols,
+          gapX,
+          gapY,
+          cardW: r.width,
+          cardH: r.height,
+        };
+      };
+
+      const applyFrame = () => {
+        rafId = 0;
+        const cur = dragRef.current;
+        if (!cur || !cur.active) return;
+        // Move the ghost via its own transform — no React render involved.
+        const g = ghostRef.current;
+        if (g) {
+          g.style.transform = `translate3d(${cur.x}px, ${cur.y}px, 0)`;
         }
-        seen += 1;
-      }
-      return seen;
-    };
-
-    const onMove = (ev: PointerEvent) => {
-      const cur = dragRef.current;
-      if (!cur || ev.pointerId !== cur.pointerId) return;
-      cur.x = ev.clientX;
-      cur.y = ev.clientY;
-      if (!cur.active) {
-        if (Math.hypot(ev.clientX - cur.startX, ev.clientY - cur.startY) < 6) {
-          return;
+        if (cur.metrics) {
+          const next = computeInsertPos(
+            cur.x + window.scrollX,
+            cur.y + window.scrollY,
+            cur.pos,
+            cur.restCount,
+            cur.metrics
+          );
+          if (next !== cur.pos) {
+            cur.pos = next;
+            setDrag({ uid: cur.uid, pos: next });
+          }
         }
-        cur.active = true;
+      };
+
+      const onMove = (ev: PointerEvent) => {
+        const cur = dragRef.current;
+        if (!cur || ev.pointerId !== cur.pointerId) return;
+        cur.x = ev.clientX;
+        cur.y = ev.clientY;
+        if (!cur.active) {
+          if (Math.hypot(ev.clientX - cur.startX, ev.clientY - cur.startY) < 6) {
+            return;
+          }
+          cur.active = true;
+          cur.metrics = measureGrid();
+          const idx = orderRef.current.findIndex((it) => it.uid === cur.uid);
+          cur.pos = idx < 0 ? 0 : Math.min(idx, cur.restCount);
+          setDrag({ uid: cur.uid, pos: cur.pos });
+        }
+        ev.preventDefault();
+        // Coalesce pointer moves into one update per animation frame.
+        if (!rafId) rafId = requestAnimationFrame(applyFrame);
+      };
+
+      const cleanup = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", finish);
+        window.removeEventListener("pointercancel", finish);
+        dragCleanupRef.current = null;
+      };
+
+      const finish = (ev: PointerEvent) => {
+        const cur = dragRef.current;
+        if (!cur || ev.pointerId !== cur.pointerId) return;
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        cleanup();
+        dragRef.current = null;
+        if (cur.active) {
+          const { uid: movedUid, pos } = cur;
+          setOrder((prev) => {
+            const moved = prev.find((it) => it.uid === movedUid);
+            if (!moved) return prev;
+            const rest = prev.filter((it) => it.uid !== movedUid);
+            const at = Math.max(0, Math.min(pos, rest.length));
+            return [...rest.slice(0, at), moved, ...rest.slice(at)];
+          });
+          setResult(null);
+          setTextDirty(false);
+        }
+        setDrag(null);
+      };
+
+      dragCleanupRef.current = cleanup;
+      window.addEventListener("pointermove", onMove, { passive: false });
+      window.addEventListener("pointerup", finish);
+      window.addEventListener("pointercancel", finish);
+    },
+    [isProcessing, loadingFiles]
+  );
+
+  const handleCardKeyDown = useCallback(
+    (e: ReactKeyboardEvent<HTMLDivElement>, uid: string) => {
+      if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        moveBy(uid, -1);
+      } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        e.preventDefault();
+        moveBy(uid, 1);
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        removeItem(uid);
       }
-      ev.preventDefault();
-      cur.pos = computeInsertPos(ev.clientX, ev.clientY);
-      setDrag({ uid: cur.uid, x: cur.x, y: cur.y, pos: cur.pos });
-    };
+    },
+    [moveBy, removeItem]
+  );
 
-    const cleanup = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", finish);
-      window.removeEventListener("pointercancel", finish);
-      dragCleanupRef.current = null;
-    };
-
-    const finish = (ev: PointerEvent) => {
-      const cur = dragRef.current;
-      if (!cur || ev.pointerId !== cur.pointerId) return;
-      cleanup();
-      dragRef.current = null;
-      if (cur.active) {
-        const { uid: movedUid, pos } = cur;
-        setOrder((prev) => {
-          const moved = prev.find((it) => it.uid === movedUid);
-          if (!moved) return prev;
-          const rest = prev.filter((it) => it.uid !== movedUid);
-          const at = Math.max(0, Math.min(pos, rest.length));
-          return [...rest.slice(0, at), moved, ...rest.slice(at)];
-        });
-        setResult(null);
-        setTextDirty(false);
-      }
-      setDrag(null);
-    };
-
-    dragCleanupRef.current = cleanup;
-    window.addEventListener("pointermove", onMove, { passive: false });
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("pointercancel", finish);
-  };
-
-  const handleCardKeyDown = (
-    e: ReactKeyboardEvent<HTMLDivElement>,
-    uid: string
-  ) => {
-    if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-      e.preventDefault();
-      moveBy(uid, -1);
-    } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-      e.preventDefault();
-      moveBy(uid, 1);
-    } else if (e.key === "Delete" || e.key === "Backspace") {
-      e.preventDefault();
-      removeItem(uid);
+  // Keep the floating ghost at the pointer when React (re)mounts it or when
+  // the placeholder position changes mid-drag.
+  useEffect(() => {
+    if (!drag) return;
+    const g = ghostRef.current;
+    const cur = dragRef.current;
+    if (g && cur) {
+      g.style.transform = `translate3d(${cur.x}px, ${cur.y}px, 0)`;
     }
-  };
+  }, [drag]);
 
   // ---------------------------------------------------------------------
   // Merge + download
@@ -562,104 +849,49 @@ export default function MergePage() {
   // Rendering helpers
   // ---------------------------------------------------------------------
 
-  const describeItem = (item: OrderItem) => {
-    const { sourceId, pageIndex } = parsePageId(item.pageId);
-    const source = sourceById.get(sourceId);
-    const sourceNumber = sourceNumberById.get(sourceId) ?? 0;
-    const pageNumber = pageIndex + 1;
-    const thumb = thumbs[`${sourceId}:${pageIndex}`];
-    return { source, sourceNumber, pageNumber, thumb };
-  };
-
-  const renderCard = (item: OrderItem) => {
-    const info = describeItem(item);
-    if (!info.source) return null;
-    const color = SOURCE_COLORS[info.source.colorIndex % SOURCE_COLORS.length];
-    return (
-      <div
-        key={item.uid}
-        data-uid={item.uid}
-        role="button"
-        tabIndex={0}
-        aria-label={`Page ${info.pageNumber} of file ${info.sourceNumber}, ${info.source.name}. Drag to reorder, arrow keys move it, Delete removes it.`}
-        onPointerDown={(e) => handleCardPointerDown(e, item.uid)}
-        onKeyDown={(e) => handleCardKeyDown(e, item.uid)}
-        className={cn(
-          "group relative flex aspect-[3/4] min-h-[4.5rem] cursor-grab touch-manipulation select-none flex-col overflow-hidden rounded-xl border border-border/60 bg-muted/20 text-left shadow-sm transition-[border-color,box-shadow,opacity] duration-150 hover:border-primary/60 hover:shadow-md hover:shadow-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:cursor-grabbing sm:min-h-0"
-        )}
-      >
-        <div className="relative w-full flex-1 overflow-hidden bg-white dark:bg-zinc-900">
-          {info.thumb ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={info.thumb}
-              alt=""
-              className="pointer-events-none h-full w-full select-none object-contain object-top"
-              draggable={false}
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground/50">
-              …
-            </div>
-          )}
-        </div>
-
-        <span
-          className={cn(
-            "pointer-events-none absolute left-1.5 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-[10px] font-bold text-white shadow-sm",
-            color.badge
-          )}
-        >
-          {info.sourceNumber}
-        </span>
-
-        <button
-          type="button"
-          aria-label={`Remove page ${info.pageNumber} of ${info.source.name} from the merged PDF`}
-          title="Remove from merged PDF"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            removeItem(item.uid);
-          }}
-          className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-md bg-background/85 text-muted-foreground opacity-100 shadow-sm backdrop-blur-sm transition-colors hover:bg-destructive hover:text-destructive-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 sm:focus-visible:opacity-100"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-
-        <span
-          data-drag-handle
-          title="Drag to reorder"
-          aria-hidden="true"
-          className="absolute right-8 top-1 flex h-6 w-6 touch-none cursor-grab items-center justify-center rounded-md border border-border/60 bg-background/85 text-muted-foreground shadow-sm backdrop-blur-sm opacity-100 [@media(pointer:fine)]:opacity-0 [@media(pointer:fine)]:group-hover:opacity-100 [@media(pointer:fine)]:group-focus-within:opacity-100"
-        >
-          <GripVertical className="h-3.5 w-3.5" />
-        </span>
-
-        <div
-          className={cn(
-            "pointer-events-none flex items-center justify-center py-0.5 text-[10px] font-semibold",
-            color.bottom
-          )}
-        >
-          {info.sourceNumber} · p{info.pageNumber}
-        </div>
-      </div>
-    );
-  };
+  const renderCards = (items: OrderItem[]) =>
+    items.map((item) => {
+      const { sourceId, pageIndex } = parsePageId(item.pageId);
+      const source = sourceById.get(sourceId);
+      if (!source) return null;
+      return (
+        <PageCard
+          key={item.uid}
+          uid={item.uid}
+          pageIndex={pageIndex}
+          sourceName={source.name}
+          sourceNumber={sourceNumberById.get(sourceId) ?? 0}
+          colorIndex={source.colorIndex}
+          queue={queues.get(sourceId)}
+          onPointerDown={handleCardPointerDown}
+          onKeyDown={handleCardKeyDown}
+          onRemove={removeItem}
+        />
+      );
+    });
 
   const draggedItem = drag ? order.find((it) => it.uid === drag.uid) : undefined;
-  const draggedInfo = draggedItem ? describeItem(draggedItem) : null;
+  const draggedParts = draggedItem ? parsePageId(draggedItem.pageId) : null;
+  const draggedSource = draggedParts
+    ? sourceById.get(draggedParts.sourceId)
+    : undefined;
+  const draggedSourceNumber = draggedParts
+    ? sourceNumberById.get(draggedParts.sourceId) ?? 0
+    : 0;
+  const draggedQueue = draggedParts
+    ? queues.get(draggedParts.sourceId)
+    : undefined;
 
   // Grid children: while dragging, the dragged card leaves the flow and a
-  // dashed placeholder shows where it will land.
+  // dashed placeholder shows where it will land. Cards are memoized, so a
+  // placeholder move only shuffles DOM nodes instead of re-rendering cards.
   let gridChildren: ReactNode = null;
   if (drag) {
     const rest = order.filter((it) => it.uid !== drag.uid);
     const at = Math.max(0, Math.min(drag.pos, rest.length));
     gridChildren = (
       <>
-        {rest.slice(0, at).map(renderCard)}
+        {renderCards(rest.slice(0, at))}
         <div
           key="__drop-placeholder"
           aria-hidden="true"
@@ -667,16 +899,32 @@ export default function MergePage() {
         >
           Drop here
         </div>
-        {rest.slice(at).map(renderCard)}
+        {renderCards(rest.slice(at))}
       </>
     );
   } else {
-    gridChildren = order.map(renderCard);
+    gridChildren = renderCards(order);
   }
 
-  const textExample =
-    sources.length > 1 ? "1:1-4 2:7" : "1-4 7";
-  const prefixExample = "2: 1-3 8";
+  const multi = sources.length > 1;
+  const pages1 = sources[0]?.totalPages ?? 1;
+  const pages2 = sources[1]?.totalPages ?? 1;
+  const ex1End = Math.min(4, pages1);
+  const ex1Multi = ex1End <= 1 ? "1:1" : `1:1-${ex1End}`;
+  const ex1Single = pages1 <= 4 ? (pages1 <= 1 ? "1" : `1-${pages1}`) : "1-4";
+  const ex2Page = Math.min(7, Math.max(1, pages2));
+  const exFirstFile = multi ? `${ex1Multi} 2:${Math.min(3, pages2)} 1:${pages1}` : `${ex1Single} 2`;
+  const alias2 = sources[1]?.alias ?? "file name";
+
+  const appendToken = (token: string) => {
+    if (isProcessing) return;
+    setDraftText((prev) => {
+      const base = textDirty ? prev : derivedText;
+      const trimmed = base.replace(/\s+$/, "");
+      return trimmed ? `${trimmed}\n${token}` : token;
+    });
+    setTextDirty(true);
+  };
 
   return (
     <div
@@ -934,11 +1182,15 @@ export default function MergePage() {
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <ListOrdered className="h-4 w-4 text-primary" />
-                  Text order
+                  Type the page order
                 </CardTitle>
                 <CardDescription>
-                  Prefer typing or can’t drag? Describe the final sequence —
-                  one token per page or range.
+                  Write the pages in the order you want them, like{" "}
+                  <code className="font-mono text-foreground">
+                    {multi ? "1:1-4 2:3" : "1-4 3"}
+                  </code>
+                  : pages 1–4 of file 1, then page 3 of file 2. The preview
+                  below shows exactly what your text means.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -958,9 +1210,9 @@ export default function MergePage() {
                   spellCheck={false}
                   autoCapitalize="off"
                   autoCorrect="off"
-                  rows={7}
-                  placeholder={`${sources.length > 1 ? "1:1-4 2:1 1:5" : "1-4 7 2"}`}
-                  className="flex min-h-[9rem] w-full resize-y rounded-xl border border-input bg-background/60 px-3 py-2.5 font-mono text-xs leading-relaxed shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+                  rows={6}
+                  placeholder={multi ? "1:1-4 2:3\n1:5" : "1-4 3 2"}
+                  className="flex min-h-[8rem] w-full resize-y rounded-xl border border-input bg-background/60 px-3 py-2.5 font-mono text-xs leading-relaxed shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
                 />
 
                 {orderText.trim() && parsed && !parsed.ok && (
@@ -968,19 +1220,54 @@ export default function MergePage() {
                     {parsed.error}
                   </p>
                 )}
+
                 {parsed && parsed.ok && (
-                  <p className="text-xs text-muted-foreground">
-                    Text lists{" "}
-                    <span className="font-medium text-foreground">
-                      {parsed.items.length}
-                    </span>{" "}
-                    page{parsed.items.length !== 1 ? "s" : ""}
-                    {textDirty
-                      ? parsedMatchesOrder
-                        ? " · same as the current order"
-                        : " · not applied yet"
-                      : " · matches the current order"}
-                  </p>
+                  <div className="rounded-xl border border-border/50 bg-muted/20 p-2">
+                    <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                      <span>
+                        Preview ·{" "}
+                        <span className="font-medium text-foreground">
+                          {parsed.items.length}
+                        </span>{" "}
+                        page{parsed.items.length !== 1 ? "s" : ""}
+                      </span>
+                      {textDirty ? (
+                        <span className={parsedMatchesOrder ? undefined : "text-primary"}>
+                          {parsedMatchesOrder
+                            ? "same as current order"
+                            : "not applied yet"}
+                        </span>
+                      ) : (
+                        <span>matches the current order</span>
+                      )}
+                    </div>
+                    <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto pr-0.5">
+                      {parsed.items.slice(0, 80).map((it, idx) => {
+                        const { sourceId, pageIndex } = parsePageId(it.pageId);
+                        const s = sourceById.get(sourceId);
+                        const n = sourceNumberById.get(sourceId) ?? 0;
+                        const color =
+                          SOURCE_COLORS[(s?.colorIndex ?? 0) % SOURCE_COLORS.length];
+                        return (
+                          <span
+                            key={idx}
+                            title={`${s?.name ?? "file"} — page ${pageIndex + 1}`}
+                            className={cn(
+                              "inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white",
+                              color.badge
+                            )}
+                          >
+                            {n}·p{pageIndex + 1}
+                          </span>
+                        );
+                      })}
+                      {parsed.items.length > 80 && (
+                        <span className="px-1 py-0.5 text-[10px] text-muted-foreground">
+                          +{parsed.items.length - 80} more
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 )}
 
                 <div className="flex items-center gap-2">
@@ -993,6 +1280,11 @@ export default function MergePage() {
                     title="Apply the text as the new merged page order (Ctrl+Enter)"
                   >
                     Apply order
+                    {canApply && (
+                      <span className="ml-1 hidden text-[10px] font-normal opacity-70 sm:inline">
+                        Ctrl+Enter
+                      </span>
+                    )}
                   </Button>
                   <Button
                     size="sm"
@@ -1006,35 +1298,79 @@ export default function MergePage() {
                   </Button>
                 </div>
 
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    Quick add — click to put all pages of a file into the text:
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {sources.map((s, i) => {
+                      const color =
+                        SOURCE_COLORS[s.colorIndex % SOURCE_COLORS.length];
+                      const token =
+                        s.totalPages <= 1 ? `${i + 1}:1` : `${i + 1}:1-${s.totalPages}`;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => appendToken(token)}
+                          disabled={isProcessing}
+                          title={`Add every page of ${s.name} to the end of the text`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-background/60 px-2 py-1 font-mono text-[11px] text-foreground transition-colors hover:border-primary/60 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                        >
+                          <span className={cn("h-2 w-2 rounded-full", color.dot)} />
+                          {token}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="space-y-1.5 rounded-xl bg-muted/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
-                  <p>
-                    <code className="font-mono text-foreground">
-                      {textExample}
-                    </code>{" "}
-                    {sources.length > 1
-                      ? "pages 1–4 of file 1, then page 7 of file 2"
-                      : "pages 1 to 4, then page 7"}
+                  <p className="font-medium text-foreground">
+                    How to read &amp; write it
                   </p>
-                  {sources.length > 1 && (
-                    <p>
+                  <ul className="space-y-1">
+                    <li>
                       <code className="font-mono text-foreground">
-                        {prefixExample}
+                        {multi ? ex1Multi : ex1Single}
                       </code>{" "}
-                      a file number at the start of a line applies to the rest
-                      of that line (an alias such as{" "}
-                      <span className="text-foreground">
-                        {sources[1]?.alias ?? "Chapter 5"}
-                      </span>
-                      : works too)
-                    </p>
-                  )}
+                      — {multi ? `pages 1 to ${ex1End} of file 1` : `pages 1 to ${pages1 <= 4 ? pages1 : 4}`}
+                    </li>
+                    <li>
+                      <code className="font-mono text-foreground">
+                        {multi ? `2:${ex2Page}` : "3"}
+                      </code>{" "}
+                      — {multi ? `only page ${ex2Page} of file 2` : "only page 3"}
+                    </li>
+                    {multi && (
+                      <li>
+                        <code className="font-mono text-foreground">2:</code> or{" "}
+                        <code className="font-mono text-foreground">2:*</code> —
+                        every page of file 2 (its name works too:{" "}
+                        <code className="font-mono text-foreground">
+                          {alias2}:
+                        </code>
+                        )
+                      </li>
+                    )}
+                    <li>
+                      <code className="font-mono text-foreground">{exFirstFile}</code>{" "}
+                      — items are placed one after another, in reading order
+                    </li>
+                    <li>
+                      <code className="font-mono text-foreground">
+                        {multi ? "2: 1 3-5" : "1 3-5"}
+                      </code>{" "}
+                      — a file number at the start of a line applies to the whole
+                      line
+                    </li>
+                  </ul>
                   <p>
-                    <code className="font-mono text-foreground">2:</code> on its
-                    own line means every page of file 2
-                  </p>
-                  <p>
-                    <code className="font-mono text-foreground"># note</code>{" "}
-                    starts a comment · commas and newlines also separate tokens
+                    Words like <code className="font-mono text-foreground">p3</code>,{" "}
+                    <code className="font-mono text-foreground">page 1-4</code>,{" "}
+                    <code className="font-mono text-foreground">1 - 4</code>, commas,
+                    new lines and <code className="font-mono text-foreground"># notes</code>{" "}
+                    are all fine too. Typing the same page twice includes it twice.
                   </p>
                 </div>
               </CardContent>
@@ -1053,7 +1389,6 @@ export default function MergePage() {
                 {sources.map((s, i) => {
                   const color =
                     SOURCE_COLORS[s.colorIndex % SOURCE_COLORS.length];
-                  const pct = thumbProgress[s.id] ?? 0;
                   const inOrder = orderCountBySource.get(s.id) ?? 0;
                   return (
                     <div
@@ -1082,14 +1417,6 @@ export default function MergePage() {
                           </p>
                         </div>
                       </div>
-                      {pct > 0 && pct < 100 && (
-                        <div className="h-1 overflow-hidden rounded-full bg-muted">
-                          <div
-                            className="h-full rounded-full bg-primary transition-all"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      )}
                       <div className="flex items-center gap-1.5">
                         <Button
                           variant="outline"
@@ -1114,19 +1441,16 @@ export default function MergePage() {
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
-                      {sources.length > 1 && (
-                        <p className="text-[11px] text-muted-foreground">
-                          Text prefix:{" "}
-                          <code className="font-mono text-foreground">
-                            {i + 1}:
-                          </code>{" "}
-                          (or{" "}
-                          <code className="font-mono text-foreground">
-                            {s.alias}:
-                          </code>
-                          )
-                        </p>
-                      )}
+                      <p className="text-[11px] text-muted-foreground">
+                        In text:{" "}
+                        <code className="font-mono text-foreground">
+                          {i + 1}:
+                        </code>{" "}
+                        or{" "}
+                        <code className="font-mono text-foreground">
+                          {s.alias}:
+                        </code>
+                      </p>
                     </div>
                   );
                 })}
@@ -1209,31 +1533,15 @@ export default function MergePage() {
 
       {typeof document !== "undefined" &&
         drag &&
-        draggedInfo &&
+        draggedParts &&
+        draggedSource &&
         createPortal(
-          <div
-            className="pointer-events-none fixed z-[100] w-28 -translate-x-1/2 -translate-y-1/2 rotate-3 overflow-hidden rounded-xl border border-primary/60 bg-card shadow-2xl shadow-primary/25 sm:w-32"
-            style={{ left: drag.x, top: drag.y }}
-          >
-            <div className="relative aspect-[3/4] w-full overflow-hidden bg-white dark:bg-zinc-900">
-              {draggedInfo.thumb ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={draggedInfo.thumb}
-                  alt=""
-                  className="h-full w-full object-contain object-top"
-                  draggable={false}
-                />
-              ) : (
-                <div className="flex h-full items-center justify-center text-xs text-muted-foreground/50">
-                  …
-                </div>
-              )}
-            </div>
-            <div className="flex items-center justify-center bg-primary py-1 text-[10px] font-semibold text-primary-foreground">
-              {draggedInfo.sourceNumber} · p{draggedInfo.pageNumber}
-            </div>
-          </div>,
+          <DragGhost
+            ghostRef={ghostRef}
+            queue={draggedQueue}
+            pageIndex={draggedParts.pageIndex}
+            sourceNumber={draggedSourceNumber}
+          />,
           document.body
         )}
     </div>
