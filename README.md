@@ -45,17 +45,19 @@ Vercel selects the Container preset automatically when it sees `Dockerfile.verce
 
 Vercel Functions (including containers) accept request bodies up to **4.5 MB** by default. To upload PDFs up to **200 MB** without leaving Vercel, the app uploads large files **directly from the browser to Vercel Blob** and passes only the blob URL to the API routes:
 
-1. In the Vercel dashboard open your project → **Storage** → **Create** → **Blob** (free tier is enough; files are deleted right after processing).
-2. Connect the Blob store to the project. Vercel adds `BLOB_READ_WRITE_TOKEN` automatically.
-3. Redeploy (environment variables are applied on the next deployment).
+1. In the Vercel dashboard open your project → **Storage** → **Create** → **Blob** (free tier is enough; files are deleted right after processing). Choose **Private** access.
+2. Connect the store to the project (Production and Preview). The default OIDC connection (which adds `BLOB_STORE_ID`, `VERCEL_OIDC_TOKEN` and `BLOB_WEBHOOK_PUBLIC_KEY`) is all the app needs. The optional **Add a read-write token env var to this connection** checkbox is also supported but not required.
+3. **Redeploy** — Vercel only exposes the store's environment variables to deployments created after the store is connected.
 
 How it behaves once connected:
 
 - Files up to 3.5 MiB are still POSTed directly to `/api/*` (works locally and without Blob).
-- Larger files are uploaded straight to Blob from the browser (including multipart uploads) and the API route downloads the blob server-side, processes it, then deletes the blob.
-- `/api/blob-upload` issues the short-lived upload tokens and reports `{ enabled }`; uploads are restricted to PDFs up to 200 MB. Blob URLs are validated to be `https://*.blob.vercel-storage.com` before the server fetches them.
+- Larger files are uploaded straight to Blob from the browser through **presigned uploads** (`uploadPresigned` → `handleUploadPresigned` → `issueSignedToken`), which authenticate with OIDC by default or with `BLOB_READ_WRITE_TOKEN` if present. The API route downloads the blob server-side through `@vercel/blob`'s authenticated `get()` (private stores, the dashboard default) or a plain fetch (public stores), processes it, then deletes the blob.
+- `/api/blob-upload` reports `{ enabled, auth, runtime }`; `enabled` is true when either `BLOB_STORE_ID` (OIDC) or `BLOB_READ_WRITE_TOKEN` is present. Uploads are restricted to PDFs up to 200 MB. Blob URLs are validated to be `https://*.blob.vercel-storage.com` before the server reads them.
+- Checking `/api/blob-upload` in a browser is the quickest way to verify a deployment: `{"enabled":false,...}` means the running deployment has no Blob environment variables — connect the store and redeploy (or you are looking at an older deployment).
+- Locally, if no Blob credentials exist, files of any size are still POSTed directly to `/api/*` because localhost has no 4.5 MB request limit.
 - Responses (markscheme JSON, SVG page sets, flattened PDFs) are **streamed**, so they are not cut off by Vercel's 4.5 MB non-streamed response limit.
-- Without a Blob store, files over the direct limit show a clear message asking you to connect Blob or run locally — they no longer fail with an opaque non-JSON error.
+- Without Blob credentials on Vercel, files over the direct limit show a clear message asking you to connect Blob and redeploy, or run locally — they no longer fail with an opaque non-JSON error.
 
 Other Vercel notes:
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { upload } from "@vercel/blob/client";
+import { uploadPresigned } from "@vercel/blob/client";
 
 /**
  * Browser-side PDF upload helper.
@@ -8,26 +8,32 @@ import { upload } from "@vercel/blob/client";
  * Files up to DIRECT_MAX_BYTES are sent straight to our API route as
  * multipart form data (works locally and on hosts without Vercel Blob).
  * Larger files are uploaded directly from the browser to Vercel Blob when the
- * deployment has a Blob store connected, then the API route downloads the
- * blob server-side. That bypasses Vercel's 4.5 MB function request-body limit.
+ * deployment has a Blob store connected (OIDC by default, or a read-write
+ * token), then the API route downloads the blob server-side. That bypasses
+ * Vercel's 4.5 MB function request-body limit.
+ *
+ * When running locally without any Blob credentials, large files are still
+ * sent directly because localhost has no 4.5 MB request limit.
  */
 
 export const DIRECT_MAX_BYTES = 3.5 * 1024 * 1024;
 export const MAX_PDF_BYTES = 200 * 1024 * 1024;
 
-let enabledPromise: Promise<boolean> | null = null;
+type BlobStatus = { enabled: boolean; runtime?: "vercel" | "local"; auth?: string };
 
-function blobUploadsEnabled(): Promise<boolean> {
-  if (!enabledPromise) {
-    enabledPromise = fetch("/api/blob-upload", { cache: "no-store" })
+let statusPromise: Promise<BlobStatus> | null = null;
+
+function blobStatus(): Promise<BlobStatus> {
+  if (!statusPromise) {
+    statusPromise = fetch("/api/blob-upload", { cache: "no-store" })
       .then(async (res) => {
-        if (!res.ok) return false;
-        const data = (await res.json()) as { enabled?: boolean };
-        return Boolean(data.enabled);
+        if (!res.ok) return { enabled: false };
+        const data = (await res.json()) as BlobStatus;
+        return { enabled: Boolean(data.enabled), runtime: data.runtime, auth: data.auth };
       })
-      .catch(() => false);
+      .catch(() => ({ enabled: false }));
   }
-  return enabledPromise;
+  return statusPromise;
 }
 
 function safeName(name: string): string {
@@ -35,8 +41,10 @@ function safeName(name: string): string {
 }
 
 async function uploadToBlob(file: File): Promise<string> {
-  const blob = await upload(`pdf-tools/${Date.now()}-${safeName(file.name)}`, file, {
-    access: "public",
+  const blob = await uploadPresigned(`pdf-tools/${Date.now()}-${safeName(file.name)}`, file, {
+    // The dashboard-created Blob store is private by default. Private blobs are
+    // only readable server-side through the SDK with the project's credentials.
+    access: "private",
     handleUploadUrl: "/api/blob-upload",
     contentType: "application/pdf",
     multipart: file.size > 4 * 1024 * 1024,
@@ -60,23 +68,34 @@ export async function postPdf(
   }
 
   if (file.size > DIRECT_MAX_BYTES) {
-    if (!(await blobUploadsEnabled())) {
-      throw new Error(
-        "This PDF is larger than the direct upload limit (about 4.5 MB on Vercel). Connect a Vercel Blob store to the project (Storage → Blob) and redeploy to upload large files, or run the app locally."
-      );
+    const status = await blobStatus();
+
+    if (status.enabled) {
+      let blobUrl: string;
+      try {
+        blobUrl = await uploadToBlob(file);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : "Unknown upload error";
+        throw new Error(`Uploading "${file.name}" failed: ${msg}`);
+      }
+      return fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ blobUrl, name: file.name, ...fields }),
+      });
     }
-    let blobUrl: string;
-    try {
-      blobUrl = await uploadToBlob(file);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : "Unknown upload error";
-      throw new Error(`Uploading "${file.name}" failed: ${msg}`);
+
+    // Local dev/self-host without Blob credentials: no 4.5 MB limit applies.
+    if (status.runtime === "local") {
+      const form = new FormData();
+      form.append("file", file);
+      for (const [key, value] of Object.entries(fields)) form.append(key, value);
+      return fetch(endpoint, { method: "POST", body: form });
     }
-    return fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ blobUrl, name: file.name, ...fields }),
-    });
+
+    throw new Error(
+      "This PDF is larger than the direct upload limit (4.5 MB on Vercel), and this deployment has no Vercel Blob credentials. Connect a Blob store to the project (Storage → Blob) and redeploy. If you just connected it, a new deployment is required before its environment variables are available, or you can run the app locally."
+    );
   }
 
   const form = new FormData();

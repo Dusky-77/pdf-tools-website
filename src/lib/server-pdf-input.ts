@@ -57,6 +57,51 @@ export async function deletePdfBlob(blobUrl?: string): Promise<void> {
   }
 }
 
+/**
+ * Download a Blob we uploaded moments ago.
+ *
+ * Dashboard-created Vercel Blob stores are private by default: private blobs
+ * cannot be fetched with a plain HTTP request, they must be read through the
+ * SDK (which authenticates with BLOB_READ_WRITE_TOKEN). Public stores are
+ * still supported through the plain-fetch fallback.
+ */
+async function downloadUploadedBlob(
+  blobUrl: string
+): Promise<{ buffer: Buffer; declaredSize: number } | null> {
+  // 1) Private store: authenticated SDK read.
+  try {
+    const { get } = await import("@vercel/blob");
+    const result = await get(blobUrl, { access: "private", useCache: false });
+    if (result && result.statusCode === 200) {
+      const reader = result.stream.getReader();
+      const chunks: Buffer[] = [];
+      let total = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+          total += value.byteLength;
+        }
+      }
+      return { buffer: Buffer.concat(chunks, total), declaredSize: result.blob.size ?? total };
+    }
+  } catch {
+    // Not a private blob we can read via the SDK; try the public path below.
+  }
+
+  // 2) Public store: plain HTTP fetch.
+  try {
+    const response = await fetch(blobUrl, { cache: "no-store" });
+    if (!response.ok) return null;
+    const declared = Number(response.headers.get("content-length") || 0);
+    const buffer = Buffer.from(await response.arrayBuffer());
+    return { buffer, declaredSize: declared || buffer.length };
+  } catch {
+    return null;
+  }
+}
+
 export async function readPdfRequest(
   req: NextRequest,
   maxBytes: number,
@@ -87,38 +132,20 @@ export async function readPdfRequest(
       if (body[key] !== undefined && body[key] !== null) fields[key] = String(body[key]);
     }
 
-    let response: Response;
-    try {
-      response = await fetch(blobUrl, { cache: "no-store" });
-    } catch {
+    const downloaded = await downloadUploadedBlob(blobUrl);
+    if (!downloaded) {
       throw new PdfInputError(
-        "Could not reach the uploaded file. Please try uploading it again.",
-        502,
-        "BLOB_FETCH_FAILED"
-      );
-    }
-    if (!response.ok) {
-      throw new PdfInputError(
-        `Could not download the uploaded file (HTTP ${response.status}). Please try uploading it again.`,
+        "Could not download the uploaded file. Please try uploading it again; if this keeps happening, disconnect and reconnect the Vercel Blob store, then redeploy.",
         502,
         "BLOB_FETCH_FAILED"
       );
     }
 
-    const declared = Number(response.headers.get("content-length") || 0);
-    if (declared > maxBytes) {
-      throw new PdfInputError(
-        `"${name}" is larger than the ${maxLabel} limit.`,
-        413,
-        "TOO_LARGE"
-      );
-    }
-
-    const buffer = Buffer.from(await response.arrayBuffer());
+    const buffer = downloaded.buffer;
     if (buffer.length === 0) {
       throw new PdfInputError("The PDF file is empty.", 400, "EMPTY_FILE");
     }
-    if (buffer.length > maxBytes) {
+    if (downloaded.declaredSize > maxBytes || buffer.length > maxBytes) {
       throw new PdfInputError(
         `"${name}" is larger than the ${maxLabel} limit.`,
         413,
