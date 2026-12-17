@@ -22,7 +22,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PIP_NO_CACHE_DIR=1
 
 # Python 3 + PyMuPDF's runtime + Ghostscript 10.05.1 (the verified release for
-# the soft-mask check in scripts/flattener.py) + poppler-utils (pdftoppm).
+# the soft-mask check in scripts/flattener.py) + poppler-utils (pdftoppm) +
+# a TeX Live install for the /api/latex compiler (XeLaTeX, pdfLaTeX, LaTeX
+# with dvipdfmx, plus common packages, TikZ and bibliography tooling).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       python3 \
@@ -32,7 +34,45 @@ RUN apt-get update \
       poppler-utils \
       ca-certificates \
       fonts-dejavu-core \
+      fonts-liberation \
+      fonts-noto-core \
+      fonts-texgyre \
+      lmodern \
+      texlive-latex-base \
+      texlive-latex-recommended \
+      texlive-latex-extra \
+      texlive-pictures \
+      texlive-science \
+      texlive-fonts-recommended \
+      texlive-xetex \
+      texlive-lang-english \
+      texlive-bibtex-extra \
+      biber \
  && rm -rf /var/lib/apt/lists/*
+
+# Fail the image build early if the compiler route would be missing a binary.
+RUN xelatex --version >/dev/null \
+ && pdflatex --version >/dev/null \
+ && latex --version >/dev/null \
+ && dvipdfmx --version >/dev/null \
+ && biber --version >/dev/null
+
+# Fonts used by \setmainfont in LaTeX documents. Roboto is in Debian main;
+# Arial comes from Microsoft's core fonts, which live in contrib. The
+# ttf-mscorefonts-installer package asks for the EULA interactively, so
+# preseed debconf, enable contrib, then verify fontconfig resolves both names
+# (XeTeX uses fontconfig to look up \setmainfont families).
+RUN sed -i -E 's/^Components: .*/Components: main contrib/' /etc/apt/sources.list.d/debian.sources \
+ && echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" | debconf-set-selections \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      fontconfig \
+      fonts-roboto \
+      ttf-mscorefonts-installer \
+ && fc-cache -f \
+ && rm -rf /var/lib/apt/lists/* \
+ && fc-match -f '%{family}\n' Arial | grep -q '^Arial' \
+ && fc-match -f '%{family}\n' Roboto | grep -q '^Roboto'
 
 # Isolated virtualenv, placed first on PATH so the routes' `python3` lookup
 # resolves to the interpreter that has PyMuPDF and Pillow installed.

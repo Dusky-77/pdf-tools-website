@@ -13,6 +13,7 @@ import {
   FileImage,
   Stamp,
   GraduationCap,
+  FileCode2,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,14 @@ const tools: {
     title: "Merge PDFs",
     desc: "Upload several PDFs, then drag pages between each other — or type the order — to build one combined PDF.",
     cta: "Open merger",
+    badge: "New",
+  },
+  {
+    href: "/latex",
+    icon: FileCode2,
+    title: "LaTeX Compiler",
+    desc: "Write in a real code editor and compile with XeLaTeX, pdfLaTeX or LaTeX. Live PDF preview, exact error lines, and downloads for the PDF, source and log.",
+    cta: "Open compiler",
     badge: "New",
   },
   {
@@ -112,8 +121,9 @@ export default function HomePage() {
 
           <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground">
             Split and merge PDFs, extract Cambridge mark scheme guidelines into
-            clean, exportable questions, or export every page as SVG — with
-            previews, side panels, and a premium interface.
+            clean, exportable questions, export every page as SVG, or compile
+            LaTeX with XeLaTeX and download the PDF - with previews, side
+            panels, and a premium interface.
           </p>
 
           <div className="mt-10 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
@@ -128,6 +138,12 @@ export default function HomePage() {
               <Link href="/merge">
                 <Merge className="h-4 w-4" />
                 Merge PDFs
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="lg" className="gap-2">
+              <Link href="/latex">
+                <FileCode2 className="h-4 w-4" />
+                LaTeX Compiler
               </Link>
             </Button>
             <Button asChild variant="outline" size="lg" className="gap-2">

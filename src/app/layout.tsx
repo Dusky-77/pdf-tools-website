@@ -18,9 +18,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "PDF Tools — Split, Merge, Markscheme Extractor, PDF to SVG",
+  title: "PDF Tools & LaTeX Compiler - Split, Merge, Markscheme, SVG",
   description:
-    "Split and merge PDFs, extract Cambridge mark scheme guidelines, export pages to SVG and flatten PDFs with a calm, modern interface.",
+    "Compile LaTeX with XeLaTeX, pdfLaTeX or LaTeX, split and merge PDFs, extract Cambridge mark scheme guidelines, export pages to SVG and flatten PDFs with a calm, modern interface.",
 };
 
 export default function RootLayout({

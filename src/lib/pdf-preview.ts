@@ -6,7 +6,7 @@
 
 let workerConfigured = false;
 
-async function getPdfjs() {
+export async function getPdfjs() {
   const pdfjs = await import("pdfjs-dist");
   if (!workerConfigured) {
     // Match installed package version; CDN worker avoids Turbopack path issues
