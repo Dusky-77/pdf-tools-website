@@ -3,37 +3,36 @@ import { spawn } from "child_process";
 import { promises as fs } from "fs";
 import path from "path";
 import os from "os";
+import { streamJson } from "@/lib/http-stream";
+import {
+  deletePdfBlob,
+  PdfInputError,
+  readPdfRequest,
+  type PdfRequestInput,
+} from "@/lib/server-pdf-input";
 
 /**
- * PDF → SVG using scripts/ptos.py (PyMuPDF).
- * Same logic as the original CLI including --paths.
- * Do not export `runtime` / `maxDuration` when cacheComponents is enabled (Next 16).
+ * PDF -> SVG using scripts/ptos.py (PyMuPDF).
+ * Accepts a multipart `file` or JSON `{ blobUrl, name, textAsPath }`.
  */
 export async function POST(req: NextRequest) {
   let workDir: string | null = null;
+  let input: PdfRequestInput | null = null;
   try {
-    const form = await req.formData();
-    const file = form.get("file");
-    const textAsPath =
-      form.get("textAsPath") === "true" || form.get("textAsPath") === "1";
-
-    if (!file || !(file instanceof Blob)) {
-      return NextResponse.json({ error: "Missing PDF file" }, { status: 400 });
+    try {
+      input = await readPdfRequest(req, 200 * 1024 * 1024, "200 MB");
+    } catch (error) {
+      if (error instanceof PdfInputError) {
+        return NextResponse.json(
+          { error: error.message, code: error.code },
+          { status: error.status }
+        );
+      }
+      throw error;
     }
 
-    const name = (file as File).name || "document.pdf";
-    if (!name.toLowerCase().endsWith(".pdf")) {
-      return NextResponse.json(
-        { error: "Only PDF files are supported" },
-        { status: 400 }
-      );
-    }
-
-    workDir = await fs.mkdtemp(path.join(os.tmpdir(), "pdf-svg-"));
-    const safeName = name.replace(/[<>:"/\\|?*]/g, "_");
-    const pdfPath = path.join(workDir, safeName);
-    const buf = Buffer.from(await file.arrayBuffer());
-    await fs.writeFile(pdfPath, buf);
+    const { name, buffer, fields } = input;
+    const textAsPath = fields.textAsPath === "true" || fields.textAsPath === "1";
 
     const scriptPath = path.join(process.cwd(), "scripts", "ptos.py");
     try {
@@ -44,6 +43,10 @@ export async function POST(req: NextRequest) {
         { status: 500 }
       );
     }
+
+    workDir = await fs.mkdtemp(path.join(os.tmpdir(), "pdf-svg-"));
+    const pdfPath = path.join(workDir, name);
+    await fs.writeFile(pdfPath, buffer);
 
     const args = [scriptPath, workDir];
     if (textAsPath) args.push("--paths");
@@ -65,7 +68,7 @@ export async function POST(req: NextRequest) {
       );
     if (svgs.length === 0) {
       return NextResponse.json(
-        { error: "No SVG files produced", detail: stdout },
+        { error: "No SVG files produced", detail: stdout.slice(0, 800) },
         { status: 500 }
       );
     }
@@ -76,7 +79,9 @@ export async function POST(req: NextRequest) {
       pages.push({ name: f, svg });
     }
 
-    return NextResponse.json({ pages, textAsPath });
+    // Stream the JSON response so large page sets are not cut off by
+    // Vercel's 4.5 MB non-streamed response limit.
+    return streamJson({ pages, textAsPath }, { status: 200 });
   } catch (e) {
     console.error(e);
     return NextResponse.json(
@@ -84,6 +89,7 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   } finally {
+    await deletePdfBlob(input?.blobUrl);
     if (workDir) {
       fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
     }
@@ -117,11 +123,7 @@ function runPython(
       child.stderr.on("data", (d) => (stderr += d.toString()));
       child.on("error", () => attempt());
       child.on("close", (code) => {
-        if (code === 0 || idx >= tryCmds.length) {
-          resolve({ code, stdout, stderr });
-        } else {
-          resolve({ code, stdout, stderr });
-        }
+        resolve({ code, stdout, stderr });
       });
     };
     attempt();

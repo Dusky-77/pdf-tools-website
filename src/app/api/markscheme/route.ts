@@ -3,65 +3,45 @@ import { spawn } from "child_process";
 import { promises as fs } from "fs";
 import path from "path";
 import os from "os";
+import { streamJson } from "@/lib/http-stream";
+import {
+  deletePdfBlob,
+  PdfInputError,
+  readPdfRequest,
+  type PdfRequestInput,
+} from "@/lib/server-pdf-input";
 
 /**
  * Cambridge Markscheme Guideline Extractor.
  *
- * Accepts a multipart upload (`file`) containing a Cambridge (CAIE) mark
- * scheme and returns the structured extraction produced by
+ * Accepts either a multipart upload (`file`) or JSON `{ blobUrl, name }` where
+ * the PDF was uploaded directly to Vercel Blob (bypasses Vercel's 4.5 MB
+ * request-body limit). Returns the structured extraction produced by
  * scripts/ms_extractor.py (PyMuPDF). Non-Cambridge PDFs are rejected with
  * `code: "NOT_CAMBRIDGE"`.
- *
- * Do not export `runtime` / `maxDuration` when cacheComponents is enabled (Next 16).
  */
 
-const MAX_BYTES = 150 * 1024 * 1024;
+const MAX_BYTES = 200 * 1024 * 1024;
 const PYTHON_TIMEOUT_MS = 240_000;
 
 export async function POST(req: NextRequest) {
   let workDir: string | null = null;
+  let input: PdfRequestInput | null = null;
   try {
-    const form = await req.formData();
-    const file = form.get("file");
-
-    if (!file || !(file instanceof Blob)) {
-      return NextResponse.json(
-        { ok: false, code: "BAD_REQUEST", error: "Missing PDF file" },
-        { status: 400 }
-      );
+    try {
+      input = await readPdfRequest(req, MAX_BYTES, "200 MB");
+    } catch (error) {
+      if (error instanceof PdfInputError) {
+        return NextResponse.json(
+          { ok: false, code: error.code, error: error.message },
+          { status: error.status }
+        );
+      }
+      throw error;
     }
 
-    const name = (file as File).name || "document.pdf";
-    if (!name.toLowerCase().endsWith(".pdf")) {
-      return NextResponse.json(
-        {
-          ok: false,
-          code: "NOT_PDF",
-          error: `"${name}" is not a PDF file. Only Cambridge mark scheme PDFs are supported.`,
-          fileName: name,
-        },
-        { status: 400 }
-      );
-    }
-
-    if (file.size === 0) {
-      return NextResponse.json(
-        { ok: false, code: "EMPTY_FILE", error: "The PDF file is empty.", fileName: name },
-        { status: 400 }
-      );
-    }
-
-    if (file.size > MAX_BYTES) {
-      return NextResponse.json(
-        {
-          ok: false,
-          code: "TOO_LARGE",
-          error: `"${name}" is larger than the 150 MB limit.`,
-          fileName: name,
-        },
-        { status: 413 }
-      );
-    }
+    const { name, buffer, fields } = input;
+    const fileName = fields.name || name;
 
     const scriptPath = path.join(process.cwd(), "scripts", "ms_extractor.py");
     try {
@@ -78,13 +58,11 @@ export async function POST(req: NextRequest) {
     }
 
     workDir = await fs.mkdtemp(path.join(os.tmpdir(), "ms-extract-"));
-    const safeName = name.replace(/[<>:"/\\|?*]/g, "_");
-    const pdfPath = path.join(workDir, safeName);
-    const buf = Buffer.from(await file.arrayBuffer());
-    await fs.writeFile(pdfPath, buf);
+    const pdfPath = path.join(workDir, name);
+    await fs.writeFile(pdfPath, buffer);
 
     const { stdout, stderr, timedOut } = await runPython(
-      [scriptPath, pdfPath, name],
+      [scriptPath, pdfPath, fileName],
       PYTHON_TIMEOUT_MS
     );
 
@@ -94,7 +72,7 @@ export async function POST(req: NextRequest) {
           ok: false,
           code: "TIMEOUT",
           error: "Extraction timed out. The PDF may be unusually large or complex.",
-          fileName: name,
+          fileName,
         },
         { status: 504 }
       );
@@ -113,7 +91,7 @@ export async function POST(req: NextRequest) {
             ? "PyMuPDF is not installed for the Python interpreter used by this app. Run: pip install pymupdf"
             : "Extractor failed to return a result.",
           detail: (stderr || stdout || "").slice(0, 800),
-          fileName: name,
+          fileName,
         },
         { status: 500 }
       );
@@ -127,7 +105,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(parsed, { status });
     }
 
-    return NextResponse.json(parsed, { status: 200, headers: { "Cache-Control": "no-store" } });
+    // Stream the JSON so large multi-paper bundles are not cut off by
+    // Vercel's 4.5 MB non-streamed response limit.
+    return streamJson(parsed, {
+      status: 200,
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (e) {
     console.error("[api/markscheme]", e);
     return NextResponse.json(
@@ -139,6 +122,7 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   } finally {
+    await deletePdfBlob(input?.blobUrl);
     if (workDir) {
       fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
     }

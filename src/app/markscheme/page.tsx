@@ -48,6 +48,7 @@ import { Switch } from "@/components/ui/switch";
 import { ThemedSelect } from "@/components/themed-select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { buildMarkSchemePdf, markSchemePdfFileName, type MsPdfExportOptions } from "@/lib/markscheme-pdf";
+import { postPdf, MAX_PDF_BYTES } from "@/lib/upload-pdf";
 import { cn, formatBytes } from "@/lib/utils";
 import {
   type MsResult,
@@ -77,7 +78,7 @@ import {
 /* Constants & types                                                          */
 /* -------------------------------------------------------------------------- */
 
-const MAX_FILE_BYTES = 150 * 1024 * 1024;
+const MAX_FILE_BYTES = MAX_PDF_BYTES;
 const PAGE_SIZE = 40;
 
 type QueueItem = {
@@ -546,7 +547,7 @@ export default function MarkschemePage() {
           continue;
         }
         if (f.size > MAX_FILE_BYTES) {
-          skipped.push(`"${f.name}" exceeds the 150 MB limit`);
+          skipped.push(`"${f.name}" exceeds the 200 MB limit`);
           continue;
         }
         const key = `${f.name}:${f.size}`;
@@ -646,9 +647,7 @@ export default function MarkschemePage() {
           )
         );
         try {
-          const form = new FormData();
-          form.append("file", snap.file);
-          const res = await fetch("/api/markscheme", { method: "POST", body: form });
+          const res = await postPdf("/api/markscheme", snap.file);
           const raw = await res.text();
           let data: MsResult | MsError | null = null;
           try {
@@ -659,7 +658,7 @@ export default function MarkschemePage() {
           if (!data || typeof data !== "object") {
             if (res.status === 413) {
               throw new Error(
-                "This PDF is larger than the 4.5 MB limit of this Vercel deployment. Try a smaller PDF, or run the app locally for large files."
+                "This PDF is larger than the direct upload limit (about 4.5 MB on Vercel). Connect a Vercel Blob store to the project and redeploy, or run the app locally for large files."
               );
             }
             throw new Error(`Unexpected server response (HTTP ${res.status}).`);
@@ -1143,7 +1142,7 @@ export default function MarkschemePage() {
                 </p>
                 <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
                   <Chip tone="muted" className="text-[10px]">PDF only</Chip>
-                  <Chip tone="muted" className="text-[10px]">Up to 150 MB each</Chip>
+                  <Chip tone="muted" className="text-[10px]">Up to 200 MB each</Chip>
                   <Chip tone="muted" className="text-[10px]">Bundles supported</Chip>
                 </div>
               </div>

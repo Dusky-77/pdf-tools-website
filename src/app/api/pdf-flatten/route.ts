@@ -3,6 +3,13 @@ import { spawn } from "child_process";
 import { promises as fs } from "fs";
 import path from "path";
 import os from "os";
+import { streamBinary } from "@/lib/http-stream";
+import {
+  deletePdfBlob,
+  PdfInputError,
+  readPdfRequest,
+  type PdfRequestInput,
+} from "@/lib/server-pdf-input";
 
 /**
  * PDF Flattener using scripts/flattener.py.
@@ -10,21 +17,34 @@ import os from "os";
  * - mode: "outlines" (Ghostscript PDF 1.7 writer, vector text outlines,
  *   preserving embedded images and transparency soft masks)
  * - mode: "raster" (pdftoppm / Ghostscript + Pillow at chosen DPI & optional pages)
+ *
+ * Accepts a multipart `file` or JSON `{ blobUrl, name, mode, dpi, pages }`.
  */
 export async function POST(req: NextRequest) {
   let workDir: string | null = null;
+  let input: PdfRequestInput | null = null;
   try {
-    const form = await req.formData();
-    const file = form.get("file");
-    const modeRaw = form.get("mode");
-    const mode = modeRaw === "raster" ? "raster" : "outlines";
+    try {
+      input = await readPdfRequest(req, 200 * 1024 * 1024, "200 MB");
+    } catch (error) {
+      if (error instanceof PdfInputError) {
+        return NextResponse.json(
+          { error: error.message, code: error.code },
+          { status: error.status }
+        );
+      }
+      throw error;
+    }
 
-    const dpiRaw = Number(form.get("dpi") ?? 300);
+    const { name, buffer, fields } = input;
+    const mode = fields.mode === "raster" ? "raster" : "outlines";
+
+    const dpiRaw = Number(fields.dpi ?? 300);
     const dpi = Number.isFinite(dpiRaw)
       ? Math.min(600, Math.max(72, Math.round(dpiRaw)))
       : 300;
 
-    const pagesRaw = String(form.get("pages") ?? "").trim();
+    const pagesRaw = String(fields.pages ?? "").trim();
     if (pagesRaw && !/^\d+(-\d+)?$/.test(pagesRaw)) {
       return NextResponse.json(
         { error: "Invalid page range. Use a single page (e.g. 2) or range (e.g. 1-3)." },
@@ -32,36 +52,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!file || !(file instanceof Blob)) {
-      return NextResponse.json({ error: "Missing PDF file" }, { status: 400 });
-    }
-    if (file.size === 0) {
-      return NextResponse.json({ error: "The PDF is empty" }, { status: 400 });
-    }
-    if (file.size > 100 * 1024 * 1024) {
-      return NextResponse.json(
-        { error: "PDF files must be 100 MB or smaller" },
-        { status: 413 }
-      );
-    }
-
-    const name = (file as File).name || "document.pdf";
-    if (!name.toLowerCase().endsWith(".pdf")) {
-      return NextResponse.json(
-        { error: "Only PDF files are supported" },
-        { status: 400 }
-      );
-    }
-
     workDir = await fs.mkdtemp(path.join(os.tmpdir(), "pdf-flatten-"));
-    const safeName = name.replace(/[\x00-\x1f<>:"/\\|?*]/g, "_");
-    const inputPath = path.join(workDir, safeName);
-    const base = safeName.replace(/\.pdf$/i, "") || "document";
+    const inputPath = path.join(workDir, name);
+    const base = name.replace(/\.pdf$/i, "") || "document";
     const outName = `${base}_${mode}.pdf`;
     const outputPath = path.join(workDir, outName);
 
-    const buf = Buffer.from(await file.arrayBuffer());
-    await fs.writeFile(inputPath, buf);
+    await fs.writeFile(inputPath, buffer);
 
     const scriptPath = path.join(process.cwd(), "scripts", "flattener.py");
     try {
@@ -107,13 +104,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    return new NextResponse(new Uint8Array(outBuf), {
+    // Stream the PDF so large outputs are not cut off by Vercel's 4.5 MB
+    // non-streamed response limit.
+    return streamBinary(new Uint8Array(outBuf), "application/pdf", {
       status: 200,
       headers: {
-        "Content-Type": "application/pdf",
         "Content-Disposition": `attachment; filename="${outName}"`,
         "X-Output-Filename": outName,
-        "X-Input-Bytes": String(buf.length),
+        "X-Input-Bytes": String(buffer.length),
         "X-Output-Bytes": String(outBuf.length),
       },
     });
@@ -124,6 +122,7 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   } finally {
+    await deletePdfBlob(input?.blobUrl);
     if (workDir) {
       fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
     }

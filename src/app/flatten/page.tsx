@@ -23,6 +23,7 @@ import { saveAs } from "file-saver";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { postPdf, MAX_PDF_BYTES } from "@/lib/upload-pdf";
 import { cn, formatBytes } from "@/lib/utils";
 
 type FlattenMode = "outlines" | "raster";
@@ -38,7 +39,7 @@ type FlattenItem = {
   usedMode?: FlattenMode;
 };
 
-const MAX_FILE_BYTES = 100 * 1024 * 1024;
+const MAX_FILE_BYTES = MAX_PDF_BYTES;
 const DPI_PRESETS = [150, 300, 400, 600];
 
 export default function FlattenPage() {
@@ -66,7 +67,7 @@ export default function FlattenPage() {
         continue;
       }
       if (f.size > MAX_FILE_BYTES) {
-        toast.error(`Skipped "${f.name}": max 100 MB`);
+        toast.error(`Skipped "${f.name}": max 200 MB`);
         continue;
       }
       valid.push({
@@ -140,20 +141,15 @@ export default function FlattenPage() {
         );
 
         try {
-          const form = new FormData();
-          form.append("file", current.file);
-          form.append("mode", mode);
+          const fields: Record<string, string> = { mode };
           if (mode === "raster") {
-            form.append("dpi", String(Math.min(600, Math.max(72, dpi || 300))));
+            fields.dpi = String(Math.min(600, Math.max(72, dpi || 300)));
             if (pages.trim()) {
-              form.append("pages", pages.trim());
+              fields.pages = pages.trim();
             }
           }
 
-          const res = await fetch("/api/pdf-flatten", {
-            method: "POST",
-            body: form,
-          });
+          const res = await postPdf("/api/pdf-flatten", current.file, fields);
 
           const contentType = res.headers.get("content-type") || "";
           if (!res.ok || contentType.includes("application/json")) {
@@ -165,7 +161,7 @@ export default function FlattenPage() {
             }
             const msg =
               res.status === 413
-                ? "This PDF is larger than the 4.5 MB limit of this Vercel deployment. Try a smaller PDF, or run the app locally for large files."
+                ? "This PDF is larger than the direct upload limit (about 4.5 MB on Vercel). Connect a Vercel Blob store to the project and redeploy, or run the app locally for large files."
                 : errData.error || "Flattening failed";
             const detail = errData.detail?.slice(0, 200);
             setItems((prev) =>
@@ -201,7 +197,10 @@ export default function FlattenPage() {
           }
         } catch (err) {
           console.error(err);
-          const msg = "Network or server error during flattening";
+          const msg =
+            err instanceof Error && err.message
+              ? err.message
+              : "Network or server error during flattening";
           setItems((prev) =>
             prev.map((it) =>
               it.id === current.id ? { ...it, status: "error", error: msg } : it
@@ -317,7 +316,7 @@ export default function FlattenPage() {
               </div>
               <p className="font-medium">Drop one or more PDFs to flatten</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Batch upload supported · up to 100 MB per file
+                Batch upload supported · up to 200 MB per file
               </p>
               <Button className="mt-4" variant="outline" onClick={() => inputRef.current?.click()}>
                 Browse files

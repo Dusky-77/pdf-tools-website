@@ -41,10 +41,24 @@ The repository ships a `Dockerfile.vercel` at its root that fixes this in the **
 
 Vercel selects the Container preset automatically when it sees `Dockerfile.vercel`, taking precedence over the detected Next.js preset. Just commit/push (or redeploy). If the project still builds as Next.js, open **Project Settings → Build & Development Settings → Framework Preset** and choose **Container**, then redeploy. No environment variables, extra projects or code changes are required.
 
-Notes:
+### Sending PDFs larger than 4.5 MB (Vercel Blob direct uploads)
 
-- **Request size limit:** Vercel Functions (including containers) accept request bodies up to **4.5 MB** by default. Larger PDFs return `413 FUNCTION_PAYLOAD_TOO_LARGE` before the Python code runs; the UI now explains this instead of showing a generic error. Use smaller/individual PDFs, or on Pro enable the 20 MiB beta limit (Fluid compute + 4 GB performance memory + `VERCEL_SUPPORT_LARGE_REQUEST_BODY=1`).
-- **Response size limit:** non-streamed responses are also capped at 4.5 MB (e.g. very large PDF-to-SVG page sets).
+Vercel Functions (including containers) accept request bodies up to **4.5 MB** by default. To upload PDFs up to **200 MB** without leaving Vercel, the app uploads large files **directly from the browser to Vercel Blob** and passes only the blob URL to the API routes:
+
+1. In the Vercel dashboard open your project → **Storage** → **Create** → **Blob** (free tier is enough; files are deleted right after processing).
+2. Connect the Blob store to the project. Vercel adds `BLOB_READ_WRITE_TOKEN` automatically.
+3. Redeploy (environment variables are applied on the next deployment).
+
+How it behaves once connected:
+
+- Files up to 3.5 MiB are still POSTed directly to `/api/*` (works locally and without Blob).
+- Larger files are uploaded straight to Blob from the browser (including multipart uploads) and the API route downloads the blob server-side, processes it, then deletes the blob.
+- `/api/blob-upload` issues the short-lived upload tokens and reports `{ enabled }`; uploads are restricted to PDFs up to 200 MB. Blob URLs are validated to be `https://*.blob.vercel-storage.com` before the server fetches them.
+- Responses (markscheme JSON, SVG page sets, flattened PDFs) are **streamed**, so they are not cut off by Vercel's 4.5 MB non-streamed response limit.
+- Without a Blob store, files over the direct limit show a clear message asking you to connect Blob or run locally — they no longer fail with an opaque non-JSON error.
+
+Other Vercel notes:
+
 - **Cold starts:** the first request after the container has scaled down takes a few seconds longer while the image starts. Local `npm run dev` is unchanged and still uses your local Python + Ghostscript.
 
 ## Flattening behavior

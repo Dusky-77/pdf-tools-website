@@ -22,6 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Switch } from "@/components/ui/switch";
 import { cn, formatBytes } from "@/lib/utils";
 import { copySvgAsPng, copySvgMarkup } from "@/lib/clipboard-svg";
+import { postPdf, MAX_PDF_BYTES } from "@/lib/upload-pdf";
 
 type SvgPage = { name: string; svg: string };
 
@@ -33,7 +34,7 @@ type PdfQueueItem = {
   pages: SvgPage[];
 };
 
-const MAX_FILE_BYTES = 80 * 1024 * 1024;
+const MAX_FILE_BYTES = MAX_PDF_BYTES;
 
 export default function ConvertPage() {
   const [items, setItems] = useState<PdfQueueItem[]>([]);
@@ -55,7 +56,7 @@ export default function ConvertPage() {
         continue;
       }
       if (f.size > MAX_FILE_BYTES) {
-        toast.error(`Skipped "${f.name}": max 80 MB for conversion`);
+        toast.error(`Skipped "${f.name}": max 200 MB for conversion`);
         continue;
       }
       valid.push({
@@ -116,10 +117,9 @@ export default function ConvertPage() {
         );
 
         try {
-          const form = new FormData();
-          form.append("file", current.file);
-          form.append("textAsPath", outlineText ? "true" : "false");
-          const res = await fetch("/api/pdf-to-svg", { method: "POST", body: form });
+          const res = await postPdf("/api/pdf-to-svg", current.file, {
+            textAsPath: outlineText ? "true" : "false",
+          });
           const raw = await res.text();
           let data: { error?: string; detail?: string; pages?: SvgPage[] } = {};
           try {
@@ -127,7 +127,7 @@ export default function ConvertPage() {
           } catch {
             const msg =
               res.status === 413
-                ? "This PDF is larger than the 4.5 MB limit of this Vercel deployment. Try a smaller PDF, or run the app locally for large files."
+                ? "This PDF is larger than the direct upload limit (about 4.5 MB on Vercel). Connect a Vercel Blob store to the project and redeploy, or run the app locally for large files."
                 : "Server returned a non-JSON response.";
             setItems((prev) =>
               prev.map((it) =>
@@ -163,7 +163,10 @@ export default function ConvertPage() {
           );
         } catch (err) {
           console.error(err);
-          const msg = "Network or server error during conversion";
+          const msg =
+            err instanceof Error && err.message
+              ? err.message
+              : "Network or server error during conversion";
           setItems((prev) =>
             prev.map((it) =>
               it.id === current.id ? { ...it, status: "error", error: msg, pages: [] } : it
