@@ -657,6 +657,11 @@ export default function MarkschemePage() {
             data = null;
           }
           if (!data || typeof data !== "object") {
+            if (res.status === 413) {
+              throw new Error(
+                "This PDF is larger than the 4.5 MB limit of this Vercel deployment. Try a smaller PDF, or run the app locally for large files."
+              );
+            }
             throw new Error(`Unexpected server response (HTTP ${res.status}).`);
           }
           if (res.ok && data.ok) {

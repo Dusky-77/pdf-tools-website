@@ -125,7 +125,10 @@ export default function ConvertPage() {
           try {
             data = JSON.parse(raw);
           } catch {
-            const msg = "Server returned a non-JSON response.";
+            const msg =
+              res.status === 413
+                ? "This PDF is larger than the 4.5 MB limit of this Vercel deployment. Try a smaller PDF, or run the app locally for large files."
+                : "Server returned a non-JSON response.";
             setItems((prev) =>
               prev.map((it) =>
                 it.id === current.id ? { ...it, status: "error", error: msg, pages: [] } : it

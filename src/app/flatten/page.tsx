@@ -163,7 +163,10 @@ export default function FlattenPage() {
             } catch {
               errData = { error: "Flattening failed" };
             }
-            const msg = errData.error || "Flattening failed";
+            const msg =
+              res.status === 413
+                ? "This PDF is larger than the 4.5 MB limit of this Vercel deployment. Try a smaller PDF, or run the app locally for large files."
+                : errData.error || "Flattening failed";
             const detail = errData.detail?.slice(0, 200);
             setItems((prev) =>
               prev.map((it) =>

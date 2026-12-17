@@ -1,0 +1,20 @@
+# Dependencies and build output are produced inside the image.
+node_modules
+.next
+
+# Git metadata / local caches
+.git
+.gitignore
+tsconfig.tsbuildinfo
+*.log
+
+# The bundled Ghostscript in bin/ is a Windows build; the image installs the
+# verified Linux Ghostscript 10.05.1 package instead. Keeping it out of the
+# build context also avoids copying hundreds of MB into the image.
+bin
+
+# No need to copy deployment metadata into the runtime image.
+Dockerfile
+Dockerfile.*
+.dockerignore
+README.md

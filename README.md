@@ -28,6 +28,25 @@ Open http://localhost:3000
 
 Python 3 must be on `PATH`. Ghostscript must be bundled under `bin/gs` or available on `PATH`.
 
+## Deploying to Vercel (Python + Ghostscript)
+
+The default Vercel Next.js runtime is Node-only. It does not contain `python3`, PyMuPDF, Pillow or Ghostscript, so `/api/markscheme`, `/api/pdf-to-svg` and `/api/pdf-flatten` fail there with `Python not found on PATH` even though they work locally.
+
+The repository ships a `Dockerfile.vercel` at its root that fixes this in the **same repository, same Vercel project and same deployment URL**:
+
+- Base image `node:22-trixie-slim` (Node 22 for Next.js).
+- `python3` + a virtualenv with `requirements.txt` (PyMuPDF, Pillow), placed first on `PATH` so the existing `spawn("python3", ...)` calls in the API routes resolve to it.
+- `ghostscript` 10.05.1 (the verified release for the flattener's soft-mask image check) and `poppler-utils` (`pdftoppm`) from Debian.
+- The app is built inside the image and served with `next start` on port 80.
+
+Vercel selects the Container preset automatically when it sees `Dockerfile.vercel`, taking precedence over the detected Next.js preset. Just commit/push (or redeploy). If the project still builds as Next.js, open **Project Settings → Build & Development Settings → Framework Preset** and choose **Container**, then redeploy. No environment variables, extra projects or code changes are required.
+
+Notes:
+
+- **Request size limit:** Vercel Functions (including containers) accept request bodies up to **4.5 MB** by default. Larger PDFs return `413 FUNCTION_PAYLOAD_TOO_LARGE` before the Python code runs; the UI now explains this instead of showing a generic error. Use smaller/individual PDFs, or on Pro enable the 20 MiB beta limit (Fluid compute + 4 GB performance memory + `VERCEL_SUPPORT_LARGE_REQUEST_BODY=1`).
+- **Response size limit:** non-streamed responses are also capped at 4.5 MB (e.g. very large PDF-to-SVG page sets).
+- **Cold starts:** the first request after the container has scaled down takes a few seconds longer while the image starts. Local `npm run dev` is unchanged and still uses your local Python + Ghostscript.
+
 ## Flattening behavior
 
 The `/api/pdf-flatten` route runs `scripts/flattener.py`.
