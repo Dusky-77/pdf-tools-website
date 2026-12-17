@@ -19,6 +19,15 @@ import {
   pageRangeLabel,
 } from "./markscheme";
 
+/**
+ * PDF export options: the shared content switches plus the two view toggles
+ * from the Options panel (MCQ key grid and question-group dividers).
+ */
+export type MsPdfExportOptions = MsExportOptions & {
+  mcqGrid?: boolean;
+  groupByQuestion?: boolean;
+};
+
 /* -------------------------------------------------------------------------- */
 /* Text sanitising (pdf-lib standard fonts use WinAnsi)                       */
 /* -------------------------------------------------------------------------- */
@@ -488,7 +497,7 @@ class PdfWriter {
     void opts;
   }
 
-  drawMcqKey(questions: MsQuestion[], opts: MsExportOptions) {
+  drawMcqKey(questions: MsQuestion[], opts: MsPdfExportOptions) {
     const mcq = questions.filter((q) => q.isMcq);
     if (mcq.length === 0) return;
 
@@ -573,7 +582,7 @@ class PdfWriter {
     }
   }
 
-  drawQuestions(questions: MsQuestion[], opts: MsExportOptions) {
+  drawQuestions(questions: MsQuestion[], opts: MsPdfExportOptions) {
     const showMarks = opts.includeMarks && this.doc.stats.withMarks > 0;
     const showPages = opts.includePages;
     const showGuidance = opts.includeGuidance && this.doc.stats.withGuidance > 0;
@@ -616,8 +625,33 @@ class PdfWriter {
     }
 
     let lastSection: string | null = null;
+    let lastGroup: string | null = null;
     let first = true;
+    const showGroups =
+      opts.groupByQuestion !== false && this.doc.groups.length > 1 && questions.some((q) => q.group);
     for (const q of questions) {
+      if (showGroups && q.group && q.group !== lastGroup) {
+        lastGroup = q.group;
+        this.ensureSpace(42);
+        if (!first) this.y -= 4;
+        const gInfo = this.doc.groups.find((g) => g.label === q.group);
+        const heading = `Question ${q.group}`;
+        this.y = this.text(heading, MARGIN, this.y, {
+          font: this.bold,
+          size: 10.2,
+          leading: 14,
+          color: C.accent,
+          x: MARGIN,
+          maxWidth: CONTENT_W,
+        });
+        if (gInfo && gInfo.count > 1) {
+          const meta = `${gInfo.count} parts${gInfo.marks != null && gInfo.marks > 0 ? ` - ${gInfo.marks} marks` : ""}`;
+          this.drawRawText(meta, MARGIN + this.bold.widthOfTextAtSize(pdfSafeText(heading), 10.2) + 8, this.y + 9.5, this.regular, 8.2, C.muted);
+        }
+        this.line(MARGIN, this.y + 4, PAGE_W - MARGIN, this.y + 4, C.border, 0.7);
+        this.y -= 14;
+        first = true;
+      }
       if (q.section && q.section !== lastSection) {
         lastSection = q.section;
         this.ensureSpace(40);
@@ -827,7 +861,7 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): 
 export async function buildMarkSchemePdf(
   doc: MsDocument,
   questions: MsQuestion[],
-  opts: MsExportOptions
+  opts: MsPdfExportOptions
 ): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
@@ -836,7 +870,7 @@ export async function buildMarkSchemePdf(
 
   const writer = new PdfWriter(pdf, regular, bold, italic, doc);
   writer.drawTitleBlock(questions, opts);
-  if (doc.kind === "mcq") {
+  if (doc.kind === "mcq" && opts.mcqGrid !== false) {
     writer.drawMcqKey(questions, opts);
   }
   writer.drawQuestions(questions, opts);

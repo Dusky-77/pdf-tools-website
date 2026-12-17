@@ -48,25 +48,25 @@ For the supplied Chapter 4 test PDF, Ghostscript 10.08.0 silently omitted soft-m
 
 Supported layouts:
 
-| Layout | How it is parsed |
-| --- | --- |
-| Modern bordered tables (`Question / Answer / Marks [/ Notes or Guidance]`) | `page.find_tables(strategy="lines")`, headers mapped by column x-range, spacer columns collapsed, continuation rows merged |
-| Legacy table booklets (e.g. topic-compiled sciences) | Same bordered-table parser |
+| Layout                                                                                                                              | How it is parsed                                                                                                                                              |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modern bordered tables (`Question / Answer / Marks [/ Notes or Guidance]`)                                                        | `page.find_tables(strategy="lines")`, headers mapped by column x-range, spacer columns collapsed, continuation rows merged                                  |
+| Legacy table booklets (e.g. topic-compiled sciences)                                                                                | Same bordered-table parser                                                                                                                                    |
 | Older flowing-text mark schemes (left-hand question numbers, `(a)(i)` sub-parts, `[n]` marks, `[Total: n]`, section headings) | Word/row positional parser; marks read from `[n]`, `n @ m marks`, `(n)` or prose when no mark column exists (flagged `marksEstimated` with a warning) |
-| MCQ answer keys | Single-column `Question / Answer / Marks` tables and legacy two-column `Question Number / Key` grids |
-| Multi-paper bundles (yearlies with repeated cover pages) | Cover pages split the file into separate documents, each parsed and selectable in the UI |
+| MCQ answer keys                                                                                                                     | Single-column `Question / Answer / Marks` tables and legacy two-column `Question Number / Key` grids                                                      |
+| Multi-paper bundles (yearlies with repeated cover pages)                                                                            | Cover pages split the file into separate documents, each parsed and selectable in the UI                                                                      |
 
 Extraction output per document: metadata (syllabus code, title, component, session/year, level, max mark, paper title), per-question records (`label`, `answer`, `marks`, `guidance`, `extra`, `guidanceTags`, `pages`, `section`), question groups, MCQ key, stats, warnings (e.g. extracted marks sum differs from the cover's maximum) and `capabilities` flags. The UI always lists every option but disables ones the current file cannot support (no guidance column, not an MCQ, single group, no page refs…).
 
-Features: drag & drop multi-PDF queue with per-file status and rejection reasons, bundle document tabs, search with highlighting, marks / guidance-tag filters, sort by marks, show/hide marks, guidance and page references, grouping dividers, MCQ key grid, copy question / copy all, TXT / Markdown / CSV / JSON / PDF downloads (respecting options and filters), per-question PDF page extraction and a ZIP of all per-question PDFs (`pdf-lib`), plus an "everything" ZIP with per-document `pdf` (clean, print-ready), `_source.pdf` (original pages), `txt/md/csv/json` and a manifest. The queue card is clickable anywhere, scrolling is eased globally, filter menus and confirmation dialogs are themed with spring animations, and warning/MCQ colours are tuned for the light and Haze themes.
+Features: drag & drop multi-PDF queue with per-file status and rejection reasons, bundle document tabs, search with highlighting, marks / guidance-tag filters, sort by marks, show/hide marks, guidance and page references, grouping dividers, MCQ key grid, copy question / copy all, TXT / Markdown / CSV / JSON / PDF downloads (respecting options and filters), per-question PDF page extraction and a ZIP of all per-question PDFs (`pdf-lib`), plus an "everything" ZIP with per-document `pdf` (clean, print-ready), `_source.pdf` (original pages), `txt/md/csv/json` and a manifest. The queue card is clickable anywhere and each completed file has its own PDF download that honours the Options panel, while the "everything" ZIP exports every file in full. Scrolling uses a capped momentum ease (no CSS smooth-scroll conflicts) and every scrollbar has theme-coloured arrow buttons at both ends. Filter menus, tooltips, confirmation dialogs and collapsible panels are themed with spring animations, hovering tooltips follow the active theme instead of the OS dark box, and warning/MCQ colours are tuned for the light and Haze themes.
 
 ## Scripts
 
-| CLI | Web |
-| --- | --- |
-| PDF splitter `main.py` | `/split` |
-| `ptos.py` | `/convert` |
-| `flattener.py` | `/flatten` |
+| CLI                                       | Web                                   |
+| ----------------------------------------- | ------------------------------------- |
+| PDF splitter `main.py`                  | `/split`                            |
+| `ptos.py`                               | `/convert`                          |
+| `flattener.py`                          | `/flatten`                          |
 | `ms_extractor.py <file.pdf> [--pretty]` | `/markscheme` (`/api/markscheme`) |
 
 Temporary upload directories are deleted after conversion. The extractor prints JSON to stdout (diagnostics only on stderr); `pymupdf.no_recommend_layout()` is called to keep PyMuPDF's stdout hint from polluting the JSON channel.

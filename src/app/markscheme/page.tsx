@@ -47,7 +47,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ThemedSelect } from "@/components/themed-select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { buildMarkSchemePdf, markSchemePdfFileName } from "@/lib/markscheme-pdf";
+import { buildMarkSchemePdf, markSchemePdfFileName, type MsPdfExportOptions } from "@/lib/markscheme-pdf";
 import { cn, formatBytes } from "@/lib/utils";
 import {
   type MsResult,
@@ -877,7 +877,11 @@ export default function MarkschemePage() {
     }
     setBusyAction("pdf-doc");
     try {
-      const bytes = await buildMarkSchemePdf(doc, filtered, exportOpts);
+      const bytes = await buildMarkSchemePdf(doc, filtered, {
+        ...exportOpts,
+        mcqGrid: options.mcqGrid,
+        groupByQuestion: options.groupByQuestion,
+      });
       saveAs(new Blob([bytes as unknown as BlobPart], { type: "application/pdf" }), markSchemePdfFileName(doc));
       toast.success("Downloaded PDF", {
         description: `${filtered.length} question${filtered.length === 1 ? "" : "s"} with marks, guidance and MCQ key.`,
@@ -901,11 +905,13 @@ export default function MarkschemePage() {
     if (itemDocs.length === 0) return;
     setBusyAction(`pdf-item-${it.id}`);
     try {
-      const optsForDoc = (d: MsDocument): MsExportOptions => ({
+      const optsForDoc = (d: MsDocument): MsPdfExportOptions => ({
         includeGuidance:
           options.includeGuidance && Boolean(d.capabilities?.guidance) && d.stats.withGuidance > 0,
         includeMarks: options.includeMarks && Boolean(d.capabilities?.marks) && d.stats.withMarks > 0,
         includePages: options.includePages && d.questions.some((q) => q.pageStart >= 1),
+        mcqGrid: options.mcqGrid,
+        groupByQuestion: options.groupByQuestion && d.groups.length > 1,
       });
 
       if (itemDocs.length === 1) {
