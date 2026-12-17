@@ -102,11 +102,81 @@ def run(cmd: List[str], check: bool = True) -> subprocess.CompletedProcess:
 # ---------------------------------------------------------------------------
 
 def _verify_soft_mask_images_preserved(source_path: Path, output_path: Path) -> None:
-    """Reject output if Ghostscript silently drops soft-masked image placements."""
+    """Reject output if Ghostscript silently drops soft-masked image placements.
+
+    Matching is deliberately tolerant about two harmless differences:
+
+    * Ghostscript re-encodes some images and may round placement coordinates
+      by a few hundredths of a point, so coordinates are compared within
+      ``_RECT_TOLERANCE`` instead of exact rounded keys.
+    * Source PDFs often contain several duplicate image XObjects placed on
+      top of each other (identical content, identical rectangle). Ghostscript
+      deduplicates those into a single output image, which is visually
+      identical. Expected placements are therefore deduplicated by content
+      signature + rectangle, so only genuinely distinct placements must
+      survive.
+
+    A real drop (e.g. Ghostscript 10.08.0 silently omitting ICCBased images
+    with soft masks) leaves an unmatched expected rectangle and is rejected.
+    """
     if pymupdf is None:
         return
 
-    from collections import Counter
+    import hashlib
+
+    _RECT_TOLERANCE = 0.5
+    _DIM_TOLERANCE = 1
+
+    def rect_close(a, b):
+        return all(abs(x - y) <= _RECT_TOLERANCE for x, y in zip(a, b))
+
+    def image_signature(doc, xref):
+        """Identify duplicate XObjects by decoded pixel bytes + dimensions."""
+        try:
+            info = doc.extract_image(xref)
+            data = info.get("image") or b""
+            digest = hashlib.sha1(data).hexdigest()
+            return (info.get("width"), info.get("height"), digest)
+        except Exception:
+            return None
+
+    def page_placements(doc, page, dedupe):
+        """Return [(width, height, signature, rect), ...] for SMask images."""
+        placements = []
+        seen_xrefs = set()
+        for image in page.get_images(full=True):
+            if len(image) < 2 or not image[1]:
+                continue
+            xref = image[0]
+            if xref in seen_xrefs:
+                continue
+            seen_xrefs.add(xref)
+            width = image[2] if len(image) > 2 else 0
+            height = image[3] if len(image) > 3 else 0
+            signature = image_signature(doc, xref) if dedupe else None
+            if signature is None:
+                signature = (width, height, None)
+            try:
+                rects = page.get_image_rects(xref)
+            except Exception:
+                continue
+            for rect in rects:
+                item = (width, height, signature, (rect.x0, rect.y0, rect.x1, rect.y1))
+                if dedupe:
+                    duplicate = False
+                    for prev in placements:
+                        if (
+                            prev[0] == width
+                            and prev[1] == height
+                            and prev[2] == signature
+                            and rect_close(prev[3], item[3])
+                        ):
+                            duplicate = True
+                            break
+                    if duplicate:
+                        continue
+                placements.append(item)
+        return placements
 
     source = pymupdf.open(source_path)
     output = pymupdf.open(output_path)
@@ -117,40 +187,41 @@ def _verify_soft_mask_images_preserved(source_path: Path, output_path: Path) -> 
         missing = []
         for page_index, source_page in enumerate(source):
             output_page = output[page_index]
-            expected = Counter()
-            actual = Counter()
-
-            for image in source_page.get_images(full=True):
-                # PDF soft masks carry image transparency. Keep every placed
-                # image with an SMask, including small logos and diagrams.
-                if len(image) < 2 or not image[1]:
-                    continue
-                for rect in source_page.get_image_rects(image[0]):
-                    key = tuple(round(value, 1) for value in
-                                (rect.x0, rect.y0, rect.x1, rect.y1))
-                    expected[key] += 1
-
+            expected = page_placements(source, source_page, dedupe=True)
             if not expected:
                 continue
+            actual = page_placements(output, output_page, dedupe=False)
 
-            for image in output_page.get_images(full=True):
-                for rect in output_page.get_image_rects(image[0]):
-                    key = tuple(round(value, 1) for value in
-                                (rect.x0, rect.y0, rect.x1, rect.y1))
-                    actual[key] += 1
-
-            for rect_key, count in expected.items():
-                if actual[rect_key] < count:
-                    missing.append(page_index + 1)
+            used = [False] * len(actual)
+            page_missing = False
+            for exp_w, exp_h, _sig, exp_rect in expected:
+                matched = False
+                for idx, (act_w, act_h, _asig, act_rect) in enumerate(actual):
+                    if used[idx]:
+                        continue
+                    if (
+                        abs(exp_w - act_w) <= _DIM_TOLERANCE
+                        and abs(exp_h - act_h) <= _DIM_TOLERANCE
+                        and rect_close(exp_rect, act_rect)
+                    ):
+                        used[idx] = True
+                        matched = True
+                        break
+                if not matched:
+                    page_missing = True
                     break
+
+            if page_missing:
+                missing.append(page_index + 1)
 
         if missing:
             pages = ", ".join(str(page) for page in missing)
             raise RuntimeError(
                 "Ghostscript removed one or more transparent/soft-masked images "
                 f"from page(s) {pages}. The output was rejected to prevent a "
-                "visually damaged PDF. Install Ghostscript 10.05.1 and ensure "
-                "it is available on PATH, then retry."
+                "visually damaged PDF. Install a Ghostscript build that preserves "
+                "these images (10.05.1 is verified) and ensure it is available on "
+                "PATH, then retry."
             )
     finally:
         source.close()

@@ -86,11 +86,13 @@ NOISE_LINE_RES = [
 
 STRONG_CAMBRIDGE_RES = [
     re.compile(r"UNIVERSITY\s+OF\s+CAMBRIDGE\s+INTERNATIONAL\s+EXAMINATIONS", re.I),
+    re.compile(r"(?:CAMBRIDGE|UNIVERSITY\s+OF\s+CAMBRIDGE)\s+INTERNATIONAL\s+EXAMINATIONS", re.I),
     re.compile(r"©\s*UCLES\b", re.I),
-    re.compile(r"Cambridge\s+(IGCSE|O Level|International|A and AS Level)\s*[–—-]\s*Mark Scheme", re.I),
+    re.compile(r"Cambridge\s+(IGCSE|O Level|Ordinary Level|International|A and AS Level|International Examinations)\s*[–—-]?\s*Mark Scheme", re.I),
     re.compile(r"Cambridge\s+University\s+Press\s*&\s*Assessment", re.I),
-    re.compile(r"MARK\s+SCHEME\s+for\s+the\b.{0,60}question\s+paper", re.I),
+    re.compile(r"MARK\s+SCHEME\s+for\s+the\b.{0,80}(?:question\s+paper|series)", re.I),
     re.compile(r"^\s*MARK\s+SCHEME\s*$", re.M),
+    re.compile(r"MARK\s+SCHEME\s+Maximum\s+Mark\s*:", re.I),
 ]
 
 OTHER_BOARD_RE = re.compile(
@@ -516,11 +518,13 @@ def is_cover_page(text: str) -> bool:
         return False
     if not has_cambridge_marker(text):
         return False
-    # modern cover
-    if re.search(r"Maximum\s+Mark\s*:", flat, re.I) and re.search(r"\b\d{4}\s*/\s*\d{1,2}\b", flat):
+    # modern cover ("Maximum Mark: NN")
+    if re.search(r"Maximum\s+(?:Raw\s+)?Mark\s*:\s*\d{1,3}", flat, re.I) and re.search(r"\b\d{4}\s*/\s*\d{1,2}\b", flat):
         return True
-    # legacy cover
-    if re.search(r"MARK\s+SCHEME\s+for\s+the\b.{0,60}question\s+paper", flat, re.I):
+    # legacy cover ("MARK SCHEME for the ... question paper" / "MARK SCHEME for the ... series")
+    if re.search(r"MARK\s+SCHEME\s+for\s+the\b.{0,80}(?:question\s+paper|series)", flat, re.I) and re.search(
+        r"maximum\s+raw\s+mark|maximum\s+mark", flat, re.I
+    ):
         return True
     return False
 
@@ -549,7 +553,7 @@ def role_for_header(text: str) -> str | None:
     if re.search(r"answer|key\b|indicative\s+content", t):
         return "answer"
     if re.search(r"part\s*marks?", t):
-        return "marks" if "marks" in t or "mark" in t else "guidance"
+        return "guidance"
     if re.search(r"marks?\b|mark\b", t):
         return "marks"
     if re.search(r"guidance|notes?|additional|comments?|examiner", t):
@@ -587,34 +591,62 @@ def parse_bordered_tables(ctx: PdfContext, page_idx: int) -> list[dict[str, Any]
             if "question" in flat and ("answer" in flat or "marks" in flat or "practice" in flat):
                 hdr_idx = ri
                 break
+        synthetic_header: list[str] | None = None
+        if hdr_idx is None:
+            # Continuation pages sometimes repeat the grid without the header
+            # row. Recognise a headerless table whose first cell is a question
+            # label and infer the columns from the column count.
+            first = raw_rows[0] if raw_rows else []
+            first_txt = one_line(first[0] or "") if first else ""
+            if (
+                first
+                and 3 <= len(first) <= 4
+                and (
+                    normalise_label(first_txt)
+                    or (
+                        len(first) == 4
+                        and (not first_txt or re.match(r"^\(\s*[a-z]{1,4}\s*\)", first_txt, re.I))
+                    )
+                )
+            ):
+                synthetic_header = ["Question", "Answer", "Marks", "Guidance"][: len(first)]
+                hdr_idx = -1
         if hdr_idx is None:
             continue
-        hdr_cells: list[dict[str, Any]] = []
-        for ci, c in enumerate(raw_rows[hdr_idx]):
-            txt = one_line(clean_cell_text(c))
-            if not txt:
-                continue
-            role = role_for_header(txt)
-            if role is None:
-                continue
-            try:
-                cb = tab.rows[hdr_idx].cells[ci]
-            except Exception:
-                cb = None
-            if not cb:
-                continue
-            hdr_cells.append(
-                {
-                    "role": role,
-                    "cx": (cb[0] + cb[2]) / 2.0,
-                    "text": txt,
-                }
-            )
+        if hdr_idx == -1:
+            hdr_cells = [
+                {"role": role_name.lower(), "cx": float(ci), "text": role_name}
+                for ci, role_name in enumerate(synthetic_header or [])
+            ]
+            data_rows = list(enumerate(raw_rows))
+        else:
+            hdr_cells = []
+            for ci, c in enumerate(raw_rows[hdr_idx]):
+                txt = one_line(clean_cell_text(c))
+                if not txt:
+                    continue
+                role = role_for_header(txt)
+                if role is None:
+                    continue
+                try:
+                    cb = tab.rows[hdr_idx].cells[ci]
+                except Exception:
+                    cb = None
+                if not cb:
+                    continue
+                hdr_cells.append(
+                    {
+                        "role": role,
+                        "cx": (cb[0] + cb[2]) / 2.0,
+                        "text": txt,
+                    }
+                )
+            data_rows = [(ri, raw_rows[ri]) for ri in range(hdr_idx + 1, len(raw_rows))]
         roles = {h["role"] for h in hdr_cells}
         if "question" not in roles or ("answer" not in roles and "marks" not in roles):
             continue
-        for ri in range(hdr_idx + 1, len(raw_rows)):
-            cells = raw_rows[ri]
+        for ri, cells in data_rows:
+            etab_row = tab.rows[ri] if hdr_idx != -1 else None
             entry: dict[str, Any] = {
                 "question": "",
                 "answer": [],
@@ -629,16 +661,19 @@ def parse_bordered_tables(ctx: PdfContext, page_idx: int) -> list[dict[str, Any]
                 if not txt:
                     continue
                 try:
-                    cb = tab.rows[ri].cells[ci]
+                    cb = etab_row.cells[ci] if etab_row is not None else None
                 except Exception:
                     cb = None
-                if not cb:
-                    continue
-                if ci < len(hdr_cells) and len(cells) == len(hdr_cells):
+                if hdr_idx == -1:
                     role = hdr_cells[ci]["role"]
                 else:
-                    cx = (cb[0] + cb[2]) / 2.0
-                    role = min(hdr_cells, key=lambda h: abs(h["cx"] - cx))["role"]
+                    if not cb:
+                        continue
+                    if ci < len(hdr_cells) and len(cells) == len(hdr_cells):
+                        role = hdr_cells[ci]["role"]
+                    else:
+                        cx = (cb[0] + cb[2]) / 2.0
+                        role = min(hdr_cells, key=lambda h: abs(h["cx"] - cx))["role"]
                 if role == "question":
                     entry["question"] = one_line(txt)
                 else:
@@ -650,7 +685,11 @@ def parse_bordered_tables(ctx: PdfContext, page_idx: int) -> list[dict[str, Any]
 
 
 def split_table_row(entry: dict[str, Any]) -> tuple[str | None, dict[str, Any]]:
-    q = normalise_label(entry.get("question", ""))
+    qraw = entry.get("question", "")
+    q = normalise_label(qraw)
+    if q is None and qraw and qraw.count(")") == qraw.count("(") + 1:
+        # Table cells sometimes repeat a stray closing bracket, e.g. "1(b) )".
+        q = normalise_label(re.sub(r"\)\s*$", "", qraw.strip()))
     data = {
         "answer": "\n".join(entry.get("answer", [])).strip(),
         "marks": "\n".join(entry.get("marks", [])).strip(),
@@ -661,16 +700,144 @@ def split_table_row(entry: dict[str, Any]) -> tuple[str | None, dict[str, Any]]:
     return q, data
 
 
+_MARK_CODE_PIECE_RE = re.compile(r"(DM|MA|M|A|B|E|C|P|N)(\d{1,2})(?:FT|ft|DEP|dep|oe|OE)?")
+_MARK_CODE_CHAIN_RE = re.compile(r"(?:(?:DM|MA|M|A|B|E|C|P|N)\d{1,2}(?:FT|ft|DEP|dep)?)+")
+_MARK_SKIP_TOKENS = {"ft", "FT", "dep", "DEP", "oe", "OE"}
+
+
+def _mark_token_value(tok: str) -> int | None:
+    """Value of one whitespace-separated marks-cell token (e.g. B1, DM1, B1,B1,
+    A2,1,0, M1A1, (B1)). Returns None when the token is not a mark code."""
+    s = tok.strip().strip("[](){}.,;:").lstrip("√✓").rstrip(".,;:√✓")
+    if not s:
+        return None
+    total = 0
+    saw = False
+    pieces = [p for p in re.split(r"[+,]", s) if p]
+    for idx, piece in enumerate(pieces):
+        p2 = piece.strip("[](){}.,;:")
+        m = _MARK_CODE_PIECE_RE.fullmatch(p2)
+        if m:
+            total += int(m.group(2))
+            saw = True
+            continue
+        if _MARK_CODE_CHAIN_RE.fullmatch(p2):
+            for mm in re.finditer(r"(?:DM|MA|M|A|B|E|C|P|N)(\d{1,2})", p2):
+                total += int(mm.group(1))
+            saw = True
+            continue
+        if idx > 0 and re.fullmatch(r"\d{1,2}", p2):
+            # partial credit tail such as A2,1,0 or B3,2,1,0
+            break
+        return total if saw else None
+    return total if saw else None
+
+
+def marks_from_cell_text(text: str) -> int | None:
+    """Sum the mark allocation printed in a marks cell.
+
+    Modern CAIE maths mark schemes print one or more mark codes per cell
+    (M1, A1, DM1, B1,B1, A2,1,0, B1FT ...), sometimes followed on the same
+    line by guidance prose ("B1 for each"). Older tables print a plain number.
+    """
+    if not text:
+        return None
+    tokens = [t for t in re.split(r"[\s;]+", text.strip()) if t]
+
+    def plain_number(tok: str) -> int | None:
+        s = tok.strip("[]().,:;")
+        return int(s) if re.fullmatch(r"\d{1,2}", s) else None
+
+    nums = [plain_number(t) for t in tokens]
+    if tokens and nums[0] is not None:
+        if all(v is not None for v in nums):
+            return sum(v for v in nums if v is not None)
+        return nums[0]
+    total = 0
+    saw = False
+    for tok in tokens:
+        v = _mark_token_value(tok)
+        if v is None:
+            if tok.strip("[]().,:;") in _MARK_SKIP_TOKENS:
+                continue
+            break
+        total += v
+        saw = True
+    if saw:
+        return total
+    bracket = [int(x) for x in re.findall(r"\[\s*(\d{1,2})\s*(?:marks?)?\s*\]", text, re.I)]
+    if bracket:
+        return sum(bracket)
+    return None
+
+
+def parse_leading_mark_codes(text: str) -> tuple[int, str]:
+    """Split a right-hand maths column into (mark total, remaining guidance).
+
+    Used by the column-aware text parser for pre-2016 4037/0606 mark schemes,
+    where the marks and guidance share a right-hand column.
+    """
+    tokens = [t for t in re.split(r"[\s]+", (text or "").strip()) if t]
+    total = 0
+    saw = False
+    consumed = 0
+    for tok in tokens:
+        core = tok.strip("[](){}.,;:").lstrip("√✓")
+        if not core:
+            consumed += 1
+            continue
+        if core in _MARK_SKIP_TOKENS:
+            consumed += 1
+            continue
+        v = _mark_token_value(tok)
+        if v is None:
+            break
+        total += v
+        saw = True
+        consumed += 1
+    guidance = " ".join(tokens[consumed:]).strip()
+    return (total if saw else -1), guidance
+
+
+_INLINE_GUIDANCE_NEXT = {"for", "if", "award", "allow", "condone", "ignore", "reject", "depends", "dep"}
+
+
+def inline_mark_codes(text: str) -> int:
+    """Sum mark codes written inline in an answer line.
+
+    Pre-2016 maths mark schemes often print the code at the end of the answer
+    text (\"3.2 B1\", \"2 (i) 3.2 B1\", \"= 2 sec θ B1\"). Codes followed by
+    guidance words (\"B1 for ...\") or enclosed in [square brackets] as
+    alternative-method notes are ignored.
+    """
+    if not text or not re.search(r"\b(?:DM|MA|M|A|B|E|P|N)\d{1,2}", text):
+        return 0
+    cleaned = re.sub(r"\[[^\[\]]*\]", " ", text)
+    if "[" in cleaned:
+        cleaned = cleaned.split("[", 1)[0]
+    tokens = cleaned.split()
+    total = 0
+    for i, tok in enumerate(tokens):
+        core = tok.strip(".,;:()[]{}").lstrip("√✓").rstrip(".,;:√✓")
+        if not core:
+            continue
+        v = _mark_token_value(core)
+        if v is None:
+            continue
+        nxt = tokens[i + 1].lower().strip(".,;:()[]") if i + 1 < len(tokens) else ""
+        if nxt in _INLINE_GUIDANCE_NEXT:
+            continue
+        total += v
+    return total
+
+
 def make_question(label: str, data: dict[str, Any], section: str | None) -> dict[str, Any]:
     parts = label_parts(label)
     answer = (data.get("answer") or "").strip()
     guidance = (data.get("guidance") or "").strip()
     extra = (data.get("extra") or "").strip()
     marks_text = one_line(data.get("marks") or "")
-    marks = None
-    mm = re.search(r"\d+", marks_text)
-    if mm:
-        marks = int(mm.group(0))
+    marks = marks_from_cell_text(marks_text)
     page_start = int(data.get("pageStart") or data.get("page") or 1)
     page_end = int(data.get("pageEnd") or data.get("page") or page_start)
     tags = sorted(set(m.group(0).upper() for m in GUIDANCE_TAG_RE.finditer(guidance)))
@@ -686,7 +853,7 @@ def make_question(label: str, data: dict[str, Any], section: str | None) -> dict
         "parts": parts["parts"],
         "answer": answer,
         "marks": marks,
-        "marksText": marks_text or None,
+        "marksText": (marks_text[:140] or None),
         "marksEstimated": False,
         "guidance": guidance,
         "extra": extra or None,
@@ -730,8 +897,10 @@ def parse_document_tables(ctx: PdfContext, start: int, end: int, cover_pages: se
         if pi in cover_pages:
             continue
         if not looks_like_table_header(ctx.text(pi)):
-            # still allow a table without a repeated header (rare) if it looks structured
-            continue
+            # A continuation page can carry a headerless table fragment (grid
+            # without repeated column titles); parse_bordered_tables handles
+            # that, and plain text pages simply yield no tables.
+            pass
         rows = parse_bordered_tables(ctx, pi)
         if not rows:
             continue
@@ -739,6 +908,22 @@ def parse_document_tables(ctx: PdfContext, start: int, end: int, cover_pages: se
             qlabel, data = split_table_row(entry)
             if qlabel:
                 used_tables = True
+                if current is not None and qlabel == current["label"]:
+                    # Same question repeated on a continuation page (merged cell
+                    # split across pages): keep accumulating its content, but
+                    # do not count the repeated marks cell twice.
+                    for key in ("answer", "marks", "guidance", "extra"):
+                        if not data.get(key):
+                            continue
+                        if key == "marks" and current["data"].get("marks"):
+                            new_m = one_line(data[key])
+                            old_m = one_line(current["data"].get("marks"))
+                            if new_m != old_m:
+                                current["data"]["marks"] = (old_m + "\n" + new_m).strip()
+                            continue
+                        append_field(key, data[key])
+                    current["data"]["pageEnd"] = max(current["data"].get("pageEnd", 1), entry["page"])
+                    continue
                 close_current()
                 current = {
                     "label": qlabel,
@@ -840,23 +1025,78 @@ def parse_document_text(ctx: PdfContext, start: int, end: int, cover_pages: set[
     if not all_rows:
         return []
 
+    # Pre-2016 4037/0606 mark schemes print the answer in a middle column and
+    # the mark codes + guidance in a right-hand column with no borders. Detect
+    # that layout and split each visual row into its left (question/answer) and
+    # right (marks/guidance) parts so marks are not swallowed by prose.
+    right_code_rows = 0
+    for pi, row in all_rows:
+        page = ctx.doc[pi]
+        width = page.rect.width if page.rect else 595.0
+        parts = row.get("parts") or []
+        # Older maths schemes place the mark code at x≈357 and the guidance at
+        # x≈395; Islamiyat/other schemes have no right-hand mark codes so this
+        # split is only acted on when enough rows start with a mark code.
+        cut = width * 0.55
+        right = [p for p in parts if p["x0"] >= cut]
+        left = [p for p in parts if p["x0"] < cut]
+        row["_left_text"] = norm_space(" ".join(p["text"] for p in left))
+        row["_right_text"] = norm_space(" ".join(p["text"] for p in right))
+        row["_left_x0"] = min((p["x0"] for p in left), default=row["x0"])
+        row["_right_codes"] = -1
+        row["_right_guidance"] = ""
+        if right:
+            codes_total, guidance = parse_leading_mark_codes(row["_right_text"])
+            if codes_total >= 0:
+                row["_right_codes"] = codes_total
+                row["_right_guidance"] = guidance
+                if left:
+                    right_code_rows += 1
+    column_mode = right_code_rows >= 6
+    if column_mode:
+        prepared: list[tuple[int, dict[str, Any]]] = []
+        for pi, row in all_rows:
+            row = dict(row)
+            if row["_right_text"]:
+                row["text"] = row["_left_text"]
+                row["x0"] = row["_left_x0"]
+                row["x1"] = max(
+                    (p["x1"] for p in (row.get("parts") or []) if p["x0"] < (ctx.doc[pi].rect.width or 595.0) * 0.55),
+                    default=row["x1"],
+                )
+                if row["_right_codes"] < 0 and row["_left_text"]:
+                    # Right column without a leading mark code: treat as guidance
+                    row["_right_guidance"] = row["_right_text"]
+            prepared.append((pi, row))
+        all_rows = prepared
+
     # Locate the left-hand numbering column: the left-most cluster of rows that
     # begin with a top-level question number (not "2 marks", "2 @ 1 mark", "0.4").
     top_candidates: list[float] = []
     for pi, row in all_rows:
-        m = re.match(r"^([A-Z]?\d{1,2})(?=[\s)]|\.(?!\d)|$)\s*(.*)$", row["text"])
+        m = re.match(r"^([A-Z]?\d{1,2})(?:\s|\)|\.(?!\d))\s*(.*)$", row["text"])
         if not m or row["x0"] > 130:
             continue
         after = m.group(2)
-        if re.match(r"^(@|marks?\b|%|x\b|×|of\b|and\b)", after, re.I):
+        if not after or re.match(r"^(@|marks?\b|%|x\b|×|of\b|and\b|\d)", after, re.I):
+            continue
+        # Level-descriptor rows look like "1 1-2 includes only ..." / "4 4 the ..."
+        if re.match(r"^\d", after):
             continue
         if len(row["text"]) < 2:
             continue
         top_candidates.append(row["x0"])
     if top_candidates:
-        anchor = min(top_candidates)
-        near = [x for x in top_candidates if abs(x - anchor) <= 3.0]
-        num_x = sum(near) / len(near)
+        # Pick the densest x-position cluster (real question numbers all start
+        # at the same left margin in both the question and answer columns).
+        clusters: list[list[float]] = []
+        for x in sorted(top_candidates):
+            if clusters and abs(x - clusters[-1][-1]) <= 3.0:
+                clusters[-1].append(x)
+            else:
+                clusters.append([x])
+        best = max(clusters, key=lambda c: (len(c), -sum(c) / len(c)))
+        num_x = sum(best) / len(best)
     else:
         num_x = min(r["x0"] for _, r in all_rows)
 
@@ -891,6 +1131,8 @@ def parse_document_text(ctx: PdfContext, start: int, end: int, cover_pages: set[
             "section": state["section"],
             "lines": [],
             "raw_marks": [],
+            "guidance_extra": [],
+            "total_hints": [],
             "pageStart": page_no,
             "pageEnd": page_no,
         }
@@ -954,21 +1196,44 @@ def parse_document_text(ctx: PdfContext, start: int, end: int, cover_pages: set[
         ) and len(raw_text) < 90 and x0 < 320:
             continue
 
-        right_marks, rest_parts = row_is_right_mark(row, width)
+        if column_mode:
+            right_marks, rest_parts = None, row["parts"]
+        else:
+            right_marks, rest_parts = row_is_right_mark(row, width)
         if right_marks:
             text = norm_space(" ".join(p["text"] for p in rest_parts))
         else:
             text = raw_text
+        col_codes = row.get("_right_codes", -1) if column_mode else -1
+        col_guid = row.get("_right_guidance", "") if column_mode else ""
+        if col_codes is not None and col_codes > 0:
+            right_marks = f"{right_marks} {col_codes}".strip() if right_marks else str(col_codes)
+
+        def attach_col_guidance():
+            nonlocal col_guid
+            if not col_guid:
+                return
+            if cur is not None and re.fullmatch(r"\[\s*\d{1,2}\s*\]", col_guid.strip()):
+                mm = re.search(r"\d{1,2}", col_guid)
+                if mm:
+                    cur["total_hints"].append(int(mm.group(0)))
+                col_guid = ""
+                return
+            if cur is not None:
+                cur["guidance_extra"].append(col_guid)
+
         if not text:
-            if right_marks and cur is not None:
-                cur["raw_marks"].append(right_marks)
+            if cur is not None:
+                if right_marks:
+                    cur["raw_marks"].append(right_marks)
+                attach_col_guidance()
             continue
 
         # top-level question number
         top_match = None
         if abs(x0 - num_x) <= 6.0:
-            m = re.match(r"^([A-Z]?\d{1,2})(?=[\s)]|\.(?!\d)|$)\s*(.*)$", text)
-            if m and not re.match(r"^(@|marks?\b)", m.group(2), re.I):
+            m = re.match(r"^([A-Z]?\d{1,2})(?:\s|\)|\.(?!\d))\s*(.*)$", text)
+            if m and m.group(2) and not re.match(r"^(@|marks?|\.(?!\d)|\d)", m.group(2), re.I):
                 top_match = (m.group(1), m.group(2))
         if top_match is not None:
             numtok, after = top_match
@@ -982,6 +1247,7 @@ def parse_document_text(ctx: PdfContext, start: int, end: int, cover_pages: set[
                 add_text(remainder, page_no, right_marks)
             elif right_marks and cur is not None:
                 cur["raw_marks"].append(right_marks)
+            attach_col_guidance()
             continue
 
         # subpart markers at the start of a row (lower-case letters / roman)
@@ -994,11 +1260,13 @@ def parse_document_text(ctx: PdfContext, start: int, end: int, cover_pages: set[
                     add_text(remainder, page_no, right_marks)
                 elif right_marks and cur is not None:
                     cur["raw_marks"].append(right_marks)
+                attach_col_guidance()
                 continue
 
         # plain answer / guidance line
         if cur is not None:
             add_text(text, page_no, right_marks)
+            attach_col_guidance()
 
     if cur is not None:
         entries.append(cur)
@@ -1020,7 +1288,7 @@ def parse_document_text(ctx: PdfContext, start: int, end: int, cover_pages: set[
 
         # split guidance-looking lines out of the answer flow
         answer_lines: list[str] = []
-        guidance_lines: list[str] = []
+        guidance_lines: list[str] = list(e.get("guidance_extra") or [])
         for ln in lines:
             if GUIDANCE_KEYWORD_RE.match(ln):
                 guidance_lines.append(ln)
@@ -1040,23 +1308,24 @@ def parse_document_text(ctx: PdfContext, start: int, end: int, cover_pages: set[
         bracket_vals = [int(x) for x in re.findall(r"\[(\d{1,2})\s*(?:marks?)?\]", raw, re.I)]
         right_vals = [int(x) for x in re.findall(r"\b(\d{1,2})\b", " ".join(e["raw_marks"]))]
         at_vals = [int(a) * int(b) for a, b in re.findall(r"(\d{1,2})\s*@\s*(\d)\s*marks?", raw, re.I)]
-        paren_vals = [int(x) for x in re.findall(r"\((\d)\)", raw)]
         prose_vals = [int(x) for x in re.findall(r"\b(\d{1,2})\s*marks?\b", raw, re.I)]
         any_vals = [int(x) for x in re.findall(r"\[\s*any\s+(\d)\s*\]", raw, re.I)]
-        if bracket_vals:
-            marks = sum(bracket_vals)
+        hints = e.get("total_hints") or []
+        inline_vals = sum(
+            inline_mark_codes(ln) for ln in answer_lines if not GUIDANCE_KEYWORD_RE.match(ln)
+        )
+        if hints:
+            # "[N]" printed at the far right of the last line of a question is
+            # the authoritative question total in pre-2016 maths mark schemes.
+            marks = hints[-1]
         elif any_vals:
             marks = any_vals[0]
-        elif right_vals:
-            marks = sum(right_vals)
+        elif right_vals or inline_vals:
+            marks = sum(right_vals) + inline_vals
+        elif bracket_vals:
+            marks = sum(bracket_vals)
         elif at_vals:
             marks = sum(at_vals)
-        elif paren_vals:
-            marks = max(max(paren_vals), sum(1 for v in paren_vals if v == 1) * 1)
-            # if alternatives like "All six correct (3) ... (2) ... (1)" exist, max is the right allocation
-            if max(paren_vals) > 1:
-                marks = max(paren_vals)
-            marks_estimated = True
         elif prose_vals:
             marks = max(prose_vals)
             marks_estimated = True
@@ -1194,6 +1463,197 @@ def parse_legacy_mcq(ctx: PdfContext, start: int, end: int, cover_pages: set[int
 # ---------------------------------------------------------------------------
 # Assembly
 # ---------------------------------------------------------------------------
+
+
+ISLAM_SYLLABUSES = {"2058", "0493"}
+_ISLAM_LEVEL_JUNK_RE = re.compile(
+    r"includes only a small amount|fairly accurate and slightly wider|knowledge of the subject matter in great detail|"
+    r"considerable detail and with evident|level descriptor|the candidate attempts, though with limited success|"
+    r"a purely descriptive approach|limited understanding of the subject",
+    re.I,
+)
+_ISLAM_LABEL_RE = re.compile(r"^(\d+)(?:\(([a-z])\))?((?:\((?:[ivxlcdm]+|[a-z])\))*)$")
+
+
+def _islam_default_marks(group: int, part: str | None) -> int | None:
+    # 2058/0493: Q1(a) and Q1(b) are 4 marks each; Q2-Q5 part (a) is 10 and
+    # part (b) is 4. The published mark schemes occasionally leave the Marks
+    # column blank (merged cells, level-based pages) even though the allocation
+    # is fixed by the syllabus.
+    if part not in ("a", "b"):
+        return None
+    if group == 1:
+        return 4
+    return 10 if part == "a" else 4
+
+
+def _merge_islam_question(dst: dict[str, Any], src: dict[str, Any], prefix: bool = False) -> None:
+    """Fold src's answer/guidance/pages into dst (dst keeps its label)."""
+    a_dst = (dst.get("answer") or "").strip()
+    a_src = (src.get("answer") or "").strip()
+    if a_src:
+        if prefix:
+            dst["answer"] = (a_src + ("\n" + a_dst if a_dst else "")).strip()
+        else:
+            dst["answer"] = (a_dst + ("\n" + a_src if a_dst else a_src)).strip()
+    g_dst = (dst.get("guidance") or "").strip()
+    g_src = (src.get("guidance") or "").strip()
+    if g_src:
+        dst["guidance"] = (g_dst + ("\n" + g_src if g_dst else g_src)).strip()
+    ps = min(int(dst.get("pageStart") or dst.get("pages", [1])[0]), int(src.get("pageStart") or src.get("pages", [1])[0]))
+    pe = max(int(dst.get("pageEnd") or dst.get("pages", [1])[-1]), int(src.get("pageEnd") or src.get("pages", [1])[-1]))
+    dst["pageStart"] = ps
+    dst["pageEnd"] = pe
+    dst["pages"] = list(range(ps, pe + 1))
+    if dst.get("marks") is None and src.get("marks") is not None:
+        dst["marks"] = src["marks"]
+        dst["marksText"] = src.get("marksText")
+        dst["marksEstimated"] = src.get("marksEstimated", False)
+    dst["hasGuidance"] = bool((dst.get("guidance") or "").strip())
+    dst["guidanceTags"] = sorted(set(m.group(0).upper() for m in GUIDANCE_TAG_RE.finditer(dst.get("guidance") or "")))
+
+
+def normalise_islamiyat_questions(questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Repair the structure of 2058/0493 mark schemes.
+
+    Islamiyat papers always have five questions, each split into (a) and (b).
+    Q1 prints its Qur'an/Hadith passages as "(1) Sura ..." / "(i) Hadith ..."
+    lines, which look like sub-question labels; flowing-text and table parsers
+    therefore split them into phantom questions such as 1(a)(i) or 1(i) and
+    sometimes attach Q1's marks to a "1" stem row instead of 1(a)/1(b). Fold
+    such fragments back into the canonical N(a)/N(b) slots and fill marks the
+    printed scheme leaves blank with the fixed syllabus allocation.
+    """
+    if not questions:
+        return questions
+
+    parsed: list[tuple[dict[str, Any], int | None, str | None, list[str]]] = []
+    for q in questions:
+        label = q.get("label") or ""
+        m = _ISLAM_LABEL_RE.match(label)
+        if not m:
+            if re.match(r"^A[O0]\d", label, re.I):
+                continue
+            parsed.append((q, None, None, []))
+            continue
+        g = int(m.group(1))
+        p = m.group(2)
+        subs = re.findall(r"\(([ivxlcdm]+|[a-z])\)", m.group(3) or "")
+        if g == 0:
+            g = 1
+        if p is None and not subs and _ISLAM_LEVEL_JUNK_RE.search(q.get("answer") or ""):
+            continue
+        parsed.append((q, g, p, subs))
+
+    groups_with_parts = {g for (_, g, p, subs) in parsed if g is not None and (p or subs)}
+
+    out: list[dict[str, Any]] = []
+    slot_index: dict[tuple[int, str], dict[str, Any]] = {}
+    last_slot: dict[int, str] = {}
+    stems: dict[int, dict[str, Any]] = {}
+    extras: list[dict[str, Any]] = []
+
+    for q, g, p, subs in parsed:
+        if g is None:
+            extras.append(q)
+            continue
+        if p == "a" or p == "b":
+            key = (g, p)
+            if subs:
+                # 1(a)(i) / 1(b)(ii): fold into the parent N(a)/N(b) slot.
+                dst = slot_index.get(key)
+                if dst is None:
+                    dst = q
+                    dst["label"] = f"{g}({p})"
+                    dst["group"] = str(g)
+                    dst["parts"] = [p]
+                    out.append(dst)
+                    slot_index[key] = dst
+                else:
+                    _merge_islam_question(dst, q)
+                last_slot[g] = p
+                continue
+            dst = slot_index.get(key)
+            if dst is not None:
+                _merge_islam_question(dst, q)
+            else:
+                q["label"] = f"{g}({p})"
+                q["group"] = str(g)
+                q["parts"] = [p]
+                out.append(q)
+                slot_index[key] = q
+            last_slot[g] = p
+            continue
+        if subs:
+            # "1(i)" / "1(ii)" after the last part: attach to the most recent
+            # N(a)/N(b) slot of this group (defaulting to N(b) when present).
+            target_p = last_slot.get(g)
+            if target_p is None:
+                target_p = "b" if (g, "b") in slot_index else "a"
+            key = (g, target_p)
+            dst = slot_index.get(key)
+            if dst is None:
+                dst = q
+                dst["label"] = f"{g}({target_p})"
+                dst["group"] = str(g)
+                dst["parts"] = [target_p]
+                out.append(dst)
+                slot_index[key] = dst
+            else:
+                _merge_islam_question(dst, q)
+            continue
+        # Bare top-level label "N".
+        if g in groups_with_parts:
+            stems[g] = q
+        else:
+            out.append(q)
+
+    # Attach stems ("1 Choose any two ... (a) ... (b) ...") as a prefix of the
+    # first part of their question instead of keeping them as a separate row.
+    for g, stem in stems.items():
+        target = slot_index.get((g, "a")) or slot_index.get((g, "b"))
+        if target is not None:
+            _merge_islam_question(target, stem, prefix=True)
+        else:
+            extras.append(stem)
+
+    # Fill marks that the printed scheme leaves blank from the fixed syllabus
+    # allocation (Q1: 4+4, Q2-Q5: 10+4).
+    for q in out:
+        m = _ISLAM_LABEL_RE.match(q.get("label") or "")
+        if not m:
+            continue
+        g = int(m.group(1)) or 1
+        p = m.group(2)
+        subs = m.group(3) or ""
+        if p in ("a", "b") and not subs:
+            default = _islam_default_marks(g, p)
+            if default is not None:
+                if q.get("marks") is None:
+                    q["marks"] = default
+                    q["marksText"] = f"[{default}]"
+                elif q["marks"] > default:
+                    # Repeated marks cells / over-merged rows: the syllabus
+                    # allocation is fixed, so cap at the printed maximum.
+                    q["marks"] = default
+                    q["marksText"] = f"[{default}]"
+        q["group"] = str(g)
+
+    def _sort_key(q: dict[str, Any]) -> tuple[int, int, int]:
+        m = _ISLAM_LABEL_RE.match(q.get("label") or "")
+        if not m:
+            return (99, 0, 0)
+        g = int(m.group(1)) or 1
+        if m.group(2) == "a":
+            order = 0
+        elif m.group(2) == "b":
+            order = 1
+        else:
+            order = 2
+        return (g, order, 0)
+
+    out.sort(key=_sort_key)
+    return out + extras
 
 
 def finalise_questions(questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1414,6 +1874,10 @@ def build_document(
             questions = []
             mode = "none"
 
+    syllabus_code = str(meta.get("syllabusCode") or "")
+    if syllabus_code in ISLAM_SYLLABUSES:
+        questions = normalise_islamiyat_questions(questions)
+
     questions = finalise_questions(questions)
     # 4) MCQ safety net: fill rows/columns that damaged table grids hid from find_tables
     questions = finalise_questions(repair_mcq_questions(ctx, start, end, cover_pages, questions, meta))
@@ -1514,9 +1978,14 @@ def build_document(
         doc_obj["warnings"].append(
             "Some mark allocations are estimated from flowing text because this mark scheme does not print marks in a dedicated column."
         )
-    if meta.get("maxMark") and kind == "structured" and total_marks and total_marks != meta["maxMark"]:
+    if meta.get("maxMark") and kind == "structured" and total_marks and total_marks < meta["maxMark"]:
+        # A sum above the cover maximum is normally expected: Islamiyat papers
+        # print marks for every optional question (64 printed vs a 50-mark
+        # paper) and maths schemes print alternative methods in addition to the
+        # main one. Only an under-count indicates missed marks worth flagging.
         doc_obj["warnings"].append(
-            f"Extracted marks sum to {total_marks} but the cover states a maximum of {meta['maxMark']}."
+            f"Extracted marks sum to {total_marks}; the cover states a maximum of {meta['maxMark']} "
+            "(some marks may not have been captured)."
         )
     return doc_obj
 
@@ -1648,7 +2117,31 @@ def main(argv: list[str]) -> int:
     if not os.path.exists(path):
         print(json.dumps({"ok": False, "error": f"File not found: {path}"}))
         return 2
-    res = extract_pdf(path, args[1] if len(args) > 1 else None)
+
+    # MuPDF occasionally prints C-level diagnostics ("MuPDF error: ...") to
+    # stdout for damaged PDFs, which would corrupt the JSON channel. Route all
+    # native stdout writes to stderr while extracting, then restore stdout and
+    # emit the JSON result on the real stdout.
+    try:
+        sys.stdout.flush()
+    except Exception:
+        pass
+    saved_stdout = None
+    try:
+        saved_stdout = os.dup(1)
+        os.dup2(2, 1)
+    except Exception:
+        saved_stdout = None
+    try:
+        res = extract_pdf(path, args[1] if len(args) > 1 else None)
+    finally:
+        if saved_stdout is not None:
+            try:
+                sys.stdout.flush()
+                os.dup2(saved_stdout, 1)
+                os.close(saved_stdout)
+            except Exception:
+                pass
     # ensure ASCII-safe JSON? Keep unicode for the UI (UTF-8 stdout)
     try:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]

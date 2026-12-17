@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
 import {
   Scissors,
+  Merge,
   Home,
   History,
   Settings,
@@ -19,6 +20,7 @@ import { ThemeSwitcher } from "@/components/theme-switcher";
 const links = [
   { href: "/", label: "Home", icon: Home, short: "Home" },
   { href: "/split", label: "Split", icon: Scissors, short: "Split" },
+  { href: "/merge", label: "Merge", icon: Merge, short: "Merge" },
   { href: "/convert", label: "PDF → SVG", icon: FileImage, short: "SVG" },
   { href: "/flatten", label: "Flatten", icon: Stamp, short: "Flatten" },
   { href: "/markscheme", label: "Markscheme", icon: GraduationCap, short: "Marks" },
@@ -85,7 +87,7 @@ export function Nav() {
 
       <nav
         aria-label="Primary"
-        className="fixed bottom-0 left-0 right-0 z-50 grid grid-cols-7 items-center gap-0.5 border-t border-border/60 bg-background/95 px-1.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xl lg:hidden supports-[backdrop-filter]:bg-background/80"
+        className="fixed bottom-0 left-0 right-0 z-50 grid grid-cols-8 items-center gap-0.5 border-t border-border/60 bg-background/95 px-1.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xl lg:hidden supports-[backdrop-filter]:bg-background/80"
       >
         {links.map((link) => {
           const active =

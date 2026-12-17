@@ -4,6 +4,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import {
   Scissors,
+  Merge,
   ArrowRight,
   Shield,
   Zap,
@@ -33,6 +34,14 @@ const tools: {
     cta: "Open splitter",
   },
   {
+    href: "/merge",
+    icon: Merge,
+    title: "Merge PDFs",
+    desc: "Upload several PDFs, then drag pages between each other — or type the order — to build one combined PDF.",
+    cta: "Open merger",
+    badge: "New",
+  },
+  {
     href: "/markscheme",
     icon: GraduationCap,
     title: "Markscheme Extractor",
@@ -60,7 +69,7 @@ const features = [
   {
     icon: Layers,
     title: "Multiple tools, one UI",
-    desc: "Split, extract mark schemes and vector export share the same calm workspace, themes, and download patterns.",
+    desc: "Split, merge and extract mark schemes — all tools share the same calm workspace, themes, and download patterns.",
   },
   {
     icon: Zap,
@@ -91,7 +100,7 @@ export default function HomePage() {
         >
           <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-border/60 bg-card/60 px-4 py-1.5 text-sm text-muted-foreground backdrop-blur-md">
             <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
-            Split · Markschemes · PDF → SVG · No account
+            Split · Merge · Markschemes · PDF → SVG · No account
           </div>
 
           <h1 className="mx-auto max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl md:text-6xl">
@@ -102,9 +111,9 @@ export default function HomePage() {
           </h1>
 
           <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground">
-            Split large PDFs into named parts, extract Cambridge mark scheme
-            guidelines into clean, exportable questions, or export every page
-            as SVG — with previews, side panels, and a premium interface.
+            Split and merge PDFs, extract Cambridge mark scheme guidelines into
+            clean, exportable questions, or export every page as SVG — with
+            previews, side panels, and a premium interface.
           </p>
 
           <div className="mt-10 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
@@ -113,6 +122,12 @@ export default function HomePage() {
                 <Scissors className="h-5 w-5" />
                 Split a PDF
                 <ArrowRight className="h-4 w-4" />
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="lg" className="gap-2">
+              <Link href="/merge">
+                <Merge className="h-4 w-4" />
+                Merge PDFs
               </Link>
             </Button>
             <Button asChild variant="outline" size="lg" className="gap-2">
