@@ -41,13 +41,41 @@ function blobAuthMode(): BlobAuthMode {
   return "none";
 }
 
+/**
+ * Actually try to mint a signed token so `enabled` reflects usable
+ * credentials, not just the presence of BLOB_STORE_ID. Under the Container
+ * preset Vercel sets BLOB_STORE_ID but does not inject an OIDC token, so an
+ * OIDC-only connection must report disabled with the real reason.
+ */
+async function probeCredentials(): Promise<{ enabled: boolean; reason?: string }> {
+  if (blobAuthMode() === "none") {
+    return { enabled: false, reason: "No Vercel Blob store is connected to this project." };
+  }
+  try {
+    await issueSignedToken({
+      pathname: "pdf-tools/probe.pdf",
+      operations: ["put"],
+      maximumSizeInBytes: 1024,
+      validUntil: Date.now() + 5 * 60 * 1000,
+    });
+    return { enabled: true };
+  } catch (error) {
+    return {
+      enabled: false,
+      reason: error instanceof Error ? error.message : "Blob credentials check failed",
+    };
+  }
+}
+
 export async function GET() {
   const auth = blobAuthMode();
+  const probe = await probeCredentials();
   return NextResponse.json(
     {
-      enabled: auth !== "none",
+      enabled: probe.enabled,
       auth,
       runtime: process.env.VERCEL ? "vercel" : "local",
+      ...(probe.reason ? { reason: probe.reason } : {}),
     },
     { headers: { "Cache-Control": "no-store" } }
   );

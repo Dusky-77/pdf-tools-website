@@ -19,21 +19,47 @@ import { uploadPresigned } from "@vercel/blob/client";
 export const DIRECT_MAX_BYTES = 3.5 * 1024 * 1024;
 export const MAX_PDF_BYTES = 200 * 1024 * 1024;
 
-type BlobStatus = { enabled: boolean; runtime?: "vercel" | "local"; auth?: string };
+type BlobStatus = {
+  enabled: boolean;
+  runtime?: "vercel" | "local";
+  auth?: "oidc" | "token" | "none";
+  reason?: string;
+};
 
 let statusPromise: Promise<BlobStatus> | null = null;
 
+function fetchBlobStatus(): Promise<BlobStatus> {
+  return fetch("/api/blob-upload", { cache: "no-store" })
+    .then(async (res) => {
+      if (!res.ok) return { enabled: false };
+      const data = (await res.json()) as BlobStatus;
+      return {
+        enabled: Boolean(data.enabled),
+        runtime: data.runtime,
+        auth: data.auth,
+        reason: data.reason,
+      };
+    })
+    .catch(() => ({ enabled: false }));
+}
+
 function blobStatus(): Promise<BlobStatus> {
-  if (!statusPromise) {
-    statusPromise = fetch("/api/blob-upload", { cache: "no-store" })
-      .then(async (res) => {
-        if (!res.ok) return { enabled: false };
-        const data = (await res.json()) as BlobStatus;
-        return { enabled: Boolean(data.enabled), runtime: data.runtime, auth: data.auth };
-      })
-      .catch(() => ({ enabled: false }));
-  }
+  if (!statusPromise) statusPromise = fetchBlobStatus();
   return statusPromise;
+}
+
+function blobHelp(status: BlobStatus): string {
+  if (status.auth === "oidc" || status.auth === "none") {
+    return (
+      "The Vercel Blob store is connected, but this deployment has no usable Blob credentials " +
+      "(Vercel's Container preset does not receive an OIDC token). Open the Blob store → Projects → " +
+      "Update Project Connection and enable \"Add a read-write token env var to this connection\" " +
+      "(or add BLOB_READ_WRITE_TOKEN in Project Settings → Environment Variables), then redeploy."
+    );
+  }
+  return status.reason
+    ? `Vercel Blob credentials check failed: ${status.reason}`
+    : "Vercel Blob credentials are not available on this deployment.";
 }
 
 function safeName(name: string): string {
@@ -76,7 +102,20 @@ export async function postPdf(
         blobUrl = await uploadToBlob(file);
       } catch (error) {
         const msg = error instanceof Error ? error.message : "Unknown upload error";
-        throw new Error(`Uploading "${file.name}" failed: ${msg}`);
+        // uploadPresigned hides the route's error body behind a generic
+        // "Failed to retrieve the presigned URL" message; fetch the fresh
+        // status to include the actual reason.
+        let extra = "";
+        if (/presigned URL/i.test(msg)) {
+          statusPromise = null;
+          const fresh = await blobStatus();
+          if (!fresh.enabled && fresh.reason) {
+            extra = ` — ${fresh.reason}. ${blobHelp(fresh)}`;
+          } else if (!fresh.enabled && fresh.auth) {
+            extra = ` — ${blobHelp(fresh)}`;
+          }
+        }
+        throw new Error(`Uploading "${file.name}" failed: ${msg}${extra}`);
       }
       return fetch(endpoint, {
         method: "POST",
@@ -94,7 +133,7 @@ export async function postPdf(
     }
 
     throw new Error(
-      "This PDF is larger than the direct upload limit (4.5 MB on Vercel), and this deployment has no Vercel Blob credentials. Connect a Blob store to the project (Storage → Blob) and redeploy. If you just connected it, a new deployment is required before its environment variables are available, or you can run the app locally."
+      `This PDF is larger than the direct upload limit (4.5 MB on Vercel). ${blobHelp(status)}`
     );
   }
 
