@@ -90,8 +90,13 @@ export type LatexAssetExtension = (typeof ASSET_EXTENSIONS)[number];
 
 /**
  * Normalise an uploaded file name into something safe for both the filesystem
- * and `\includegraphics{...}`: ASCII letters, digits, `_` and `-`, plus a
- * lowercase png/jpg/jpeg/pdf extension. Returns null for unsupported files.
+ * and `\includegraphics{...}`: ASCII letters, digits, `_`, `-`, `.`, spaces and
+ * parentheses, plus a lowercase png/jpg/jpeg/pdf extension. Spaces and
+ * parentheses are kept on purpose — exam PDFs such as
+ * `Mathematics (Syllabus D).pdf` are referenced by that exact name in the
+ * document, and graphicx handles them. Path separators are stripped first, so
+ * the result can never escape the compile job directory. Returns null for
+ * unsupported files.
  */
 export function sanitizeLatexAssetName(raw: string): string | null {
   if (typeof raw !== "string") return null;
@@ -103,10 +108,13 @@ export function sanitizeLatexAssetName(raw: string): string | null {
   const stem = base
     .slice(0, dot)
     .normalize("NFKD")
-    .replace(/[^A-Za-z0-9_-]+/g, "-")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9._() -]+/g, "-")
+    .replace(/\s+/g, " ")
     .replace(/-+/g, "-")
-    .replace(/^[-_]+|[-_]+$/g, "")
-    .slice(0, 60);
+    .replace(/^[\s._-]+|[\s._-]+$/g, "")
+    .slice(0, 80)
+    .replace(/[\s._-]+$/g, "");
   return `${stem || "image"}.${ext}`;
 }
 

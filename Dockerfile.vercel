@@ -45,6 +45,7 @@ RUN apt-get update \
       texlive-latex-base \
       texlive-latex-recommended \
       texlive-latex-extra \
+      texlive-plain-generic \
       texlive-pictures \
       texlive-science \
       texlive-fonts-recommended \
@@ -84,6 +85,9 @@ RUN sed -i -E 's/^Components: .*/Components: main contrib/' /etc/apt/sources.lis
 # trixie ships) so they stay compatible with Debian's LaTeX kernel/fontspec.
 # mweights provides mweights.sty and kastrup provides binhex.tex, which both
 # newtxtext and newtxmath \input.
+# Debian splits tracklang.sty into texlive-plain-generic (installed above),
+# which texlive-latex-extra's datetime2.sty requires. Without it documents
+# using \usepackage{datetime2} fail with "File `tracklang.sty' not found".
 # The archives are in TDS layout: unpack into TEXMFLOCAL. XeLaTeX resolves
 # \setmainfont{TeXGyreTermesX} through fontconfig, which does not scan the TeX
 # trees, so the OpenType fonts are also registered in /usr/local/share/fonts.
@@ -107,9 +111,12 @@ RUN set -eux; \
     kpsewhich newtxmath.sty; \
     kpsewhich mweights.sty; \
     kpsewhich binhex.tex; \
+    kpsewhich tracklang.sty; \
+    kpsewhich datetime2.sty; \
+    kpsewhich datetime2-en-GB.ldf; \
     kpsewhich newtx.map; \
     cd /tmp; \
-    printf '%s\n' '\documentclass{article}' '\usepackage{newtxtext,newtxmath}' '\begin{document}Hello $\int_0^1 x\,dx = \frac{1}{2}$\end{document}' > newtx-test.tex; \
+    printf '%s\n' '\documentclass{article}' '\usepackage{newtxtext,newtxmath}' '\usepackage{datetime2}' '\begin{document}Hello \today\ $\int_0^1 x\,dx = \frac{1}{2}$\end{document}' > newtx-test.tex; \
     if ! xelatex -interaction=nonstopmode -halt-on-error -no-shell-escape newtx-test.tex > newtx-test.out 2>&1; then \
       tail -n 80 newtx-test.out; exit 1; \
     fi; \
