@@ -18,10 +18,12 @@ import { StreamLanguage } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { openSearchPanel, search } from "@codemirror/search";
+import { createLatexSearchPanel } from "@/components/latex-search-panel";
 
 export type LatexEditorHandle = {
   goToLine: (line: number) => void;
   setErrorLines: (lines: number[]) => void;
+  insertText: (text: string) => void;
   focus: () => void;
 };
 
@@ -111,62 +113,12 @@ const editorTheme = EditorView.theme(
       backgroundColor: "rgba(250, 204, 21, 0.4)",
     },
     ".cm-panels": {
-      backgroundColor: "#0f172a",
+      backgroundColor: "#0b1220",
       color: "#e2e8f0",
     },
-    ".cm-panel.cm-search": {
-      padding: "7px 10px",
-      fontSize: "12px",
-      borderBottom: "1px solid rgba(148, 163, 184, 0.18)",
-      display: "flex",
-      flexWrap: "wrap",
-      alignItems: "center",
-      gap: "6px",
-    },
-    ".cm-panel.cm-search label": {
-      display: "inline-flex",
-      alignItems: "center",
-      gap: "4px",
-      color: "#94a3b8",
-      fontSize: "11px",
-      whiteSpace: "nowrap",
-    },
-    ".cm-panel.cm-search br": {
-      display: "none",
-    },
-    ".cm-panel.cm-search .cm-textfield": {
-      backgroundColor: "#1e293b",
-      color: "#e2e8f0",
-      border: "1px solid rgba(148, 163, 184, 0.3)",
-      borderRadius: "6px",
-      padding: "3px 7px",
-      fontSize: "12px",
-      outline: "none",
-    },
-    ".cm-panel.cm-search .cm-textfield:focus": {
-      borderColor: "#38bdf8",
-      boxShadow: "0 0 0 2px rgba(56, 189, 248, 0.18)",
-    },
-    ".cm-panel.cm-search .cm-button": {
-      backgroundImage: "none",
-      backgroundColor: "rgba(148, 163, 184, 0.14)",
-      color: "#e2e8f0",
-      border: "1px solid rgba(148, 163, 184, 0.28)",
-      borderRadius: "6px",
-      padding: "3px 8px",
-      fontSize: "11px",
-      cursor: "pointer",
-    },
-    ".cm-panel.cm-search .cm-button:hover": {
-      backgroundColor: "rgba(148, 163, 184, 0.24)",
-    },
-    ".cm-panel.cm-search [name=close]": {
-      color: "#94a3b8",
-      fontSize: "16px",
-      padding: "0 4px",
-    },
-    ".cm-panel.cm-search [name=close]:hover": {
-      color: "#e2e8f0",
+    // The search panel supplies its own border; don't stack CodeMirror's.
+    ".cm-panels.cm-panels-top": {
+      borderBottom: "none",
     },
     ".cm-tooltip": {
       backgroundColor: "#0f172a",
@@ -202,12 +154,22 @@ export function LatexEditor({ value, onChange, onCompile, apiRef }: Props) {
     const host = hostRef.current;
     if (!host) return;
 
+    // Lets the Escape handler below trigger the panel's animated close
+    // instead of letting CodeMirror remove it instantly.
+    let closeActiveSearchPanel: (() => void) | null = null;
+
     const view = new EditorView({
       state: EditorState.create({
         doc: value,
         extensions: [
           basicSetup,
-          search({ top: true }),
+          search({
+            top: true,
+            createPanel: (editorView) =>
+              createLatexSearchPanel(editorView, (close) => {
+                closeActiveSearchPanel = close;
+              }),
+          }),
           StreamLanguage.define(stex),
           oneDark,
           editorTheme,
@@ -247,6 +209,18 @@ export function LatexEditor({ value, onChange, onCompile, apiRef }: Props) {
     });
 
     viewRef.current = view;
+
+    // Escape anywhere in the editor (search input, replace input, or the
+    // code area) collapses the search panel smoothly. Capture phase so
+    // CodeMirror's own Escape → closeSearchPanel binding never fires first.
+    const onKeyDownCapture = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !closeActiveSearchPanel) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeActiveSearchPanel();
+    };
+    host.addEventListener("keydown", onKeyDownCapture, true);
+
     apiRef.current = {
       goToLine: (lineNumber: number) => {
         const current = viewRef.current;
@@ -264,10 +238,21 @@ export function LatexEditor({ value, onChange, onCompile, apiRef }: Props) {
       setErrorLines: (lines: number[]) => {
         viewRef.current?.dispatch({ effects: setErrorLines.of(lines) });
       },
+      insertText: (text: string) => {
+        const current = viewRef.current;
+        if (!current) return;
+        const { from, to } = current.state.selection.main;
+        current.dispatch({
+          changes: { from, to, insert: text },
+          selection: { anchor: from + text.length },
+        });
+        current.focus();
+      },
       focus: () => viewRef.current?.focus(),
     };
 
     return () => {
+      host.removeEventListener("keydown", onKeyDownCapture, true);
       view.destroy();
       viewRef.current = null;
       apiRef.current = null;
@@ -288,6 +273,34 @@ export function LatexEditor({ value, onChange, onCompile, apiRef }: Props) {
       });
     }
   }, [value]);
+
+  // Keep wheel scrolling inside the editor. `overscroll-behavior` alone is
+  // not enough: when the document is shorter than the editor (or the scroller
+  // is already at the top/bottom edge), the browser hands the leftover scroll
+  // to the page. A non-passive listener lets us cancel exactly those events,
+  // while an inner scroll that can still move keeps working natively.
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey || event.deltaY === 0) return;
+      const scroller = host.querySelector<HTMLElement>(".cm-scroller");
+      if (!scroller) {
+        event.preventDefault();
+        return;
+      }
+      const canScroll = scroller.scrollHeight > scroller.clientHeight + 1;
+      const goingDown = event.deltaY > 0;
+      const atTop = scroller.scrollTop <= 0;
+      const atBottom =
+        scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+      if (!canScroll || (goingDown && atBottom) || (!goingDown && atTop)) {
+        event.preventDefault();
+      }
+    };
+    host.addEventListener("wheel", onWheel, { passive: false });
+    return () => host.removeEventListener("wheel", onWheel);
+  }, []);
 
   return (
     <div

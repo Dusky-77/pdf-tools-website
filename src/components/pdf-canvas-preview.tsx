@@ -59,16 +59,36 @@ export function PdfCanvasPreview({
   }, []);
 
   // Ctrl/Cmd + wheel (and trackpad pinch, which Chrome reports as ctrl+wheel)
-  // zooms the preview instead of the browser page. The listener must be
-  // non-passive so preventDefault actually stops the page zoom.
+  // zooms the preview instead of the browser page. Plain wheel scrolls inside
+  // the preview; once the preview cannot scroll further (or the pointer is on
+  // the toolbar), the event is cancelled instead of scrolling the page behind
+  // it — `overscroll-behavior` does not cover non-scrollable or edge cases.
+  // The listener must be non-passive so preventDefault actually works.
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     const onWheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey) return;
-      event.preventDefault();
-      const step = event.deltaY < 0 ? 0.1 : -0.1;
-      applyZoom(zoomRef.current + step);
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        const step = event.deltaY < 0 ? 0.1 : -0.1;
+        applyZoom(zoomRef.current + step);
+        return;
+      }
+      if (event.deltaY === 0) return;
+      const scroller = host.querySelector<HTMLElement>("[data-pdf-scroll]");
+      const target = event.target as Node | null;
+      if (!scroller || !target || !scroller.contains(target)) {
+        event.preventDefault();
+        return;
+      }
+      const canScroll = scroller.scrollHeight > scroller.clientHeight + 1;
+      const goingDown = event.deltaY > 0;
+      const atTop = scroller.scrollTop <= 0;
+      const atBottom =
+        scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+      if (!canScroll || (goingDown && atBottom) || (!goingDown && atTop)) {
+        event.preventDefault();
+      }
     };
     host.addEventListener("wheel", onWheel, { passive: false });
     return () => host.removeEventListener("wheel", onWheel);
@@ -218,7 +238,10 @@ export function PdfCanvasPreview({
         className
       )}
     >
-      <div className="relative flex-1 overflow-auto overscroll-contain p-3">
+      <div
+        data-pdf-scroll
+        className="relative flex-1 overflow-auto overscroll-contain p-3"
+      >
         {error ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
             <FileWarning className="h-6 w-6 text-amber-500" />

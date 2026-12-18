@@ -6,7 +6,13 @@ import os from "os";
 import { PDFDocument } from "pdf-lib";
 import {
   LATEX_ENGINES,
+  MAX_LATEX_ASSETS,
+  MAX_LATEX_ASSET_BYTES,
+  MAX_LATEX_ASSETS_TOTAL_BYTES,
+  formatLatexMegabytes,
   latexEngineLabel,
+  sanitizeLatexAssetName,
+  uniqueLatexAssetName,
   type LatexCompileResponse,
   type LatexEngine,
 } from "@/lib/latex-types";
@@ -39,9 +45,129 @@ const TEX_CACHE_DIR = path.join(os.tmpdir(), "pdf-tools-texmf");
 const SNIPPET_PREAMBLE = String.raw`\documentclass[11pt]{article}
 \usepackage[margin=1in]{geometry}
 \usepackage{amsmath,amssymb}
+\usepackage{graphicx}
 \usepackage{xcolor}
 \usepackage{hyperref}
 `;
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** The file contents must actually match the extension we will write. */
+function assetMatchesExtension(ext: string, data: Buffer): boolean {
+  if (ext === "png") {
+    return data.length >= 8 && data.subarray(0, 8).equals(PNG_SIGNATURE);
+  }
+  if (ext === "jpg" || ext === "jpeg") {
+    return (
+      data.length >= 3 &&
+      data[0] === 0xff &&
+      data[1] === 0xd8 &&
+      data[2] === 0xff
+    );
+  }
+  if (ext === "pdf") {
+    return data.length >= 5 && data.subarray(0, 5).toString("latin1") === "%PDF-";
+  }
+  return false;
+}
+
+type ParsedAsset = { name: string; data: Buffer };
+
+/** Validate and decode the optional `assets` array from the request body. */
+function parseAssets(
+  rawAssets: unknown
+): { ok: true; assets: ParsedAsset[] } | { ok: false; status: number; error: string } {
+  if (rawAssets === undefined || rawAssets === null) {
+    return { ok: true, assets: [] };
+  }
+  if (!Array.isArray(rawAssets)) {
+    return { ok: false, status: 400, error: "Invalid images payload." };
+  }
+  if (rawAssets.length > MAX_LATEX_ASSETS) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Too many images — attach at most ${MAX_LATEX_ASSETS} per document.`,
+    };
+  }
+
+  const assets: ParsedAsset[] = [];
+  const taken: string[] = [];
+  let totalBytes = 0;
+
+  for (const item of rawAssets) {
+    const record = item as { name?: unknown; data?: unknown } | null;
+    if (
+      !record ||
+      typeof record.name !== "string" ||
+      typeof record.data !== "string"
+    ) {
+      return { ok: false, status: 400, error: "Invalid image upload." };
+    }
+    const cleanName = sanitizeLatexAssetName(record.name);
+    if (!cleanName) {
+      return {
+        ok: false,
+        status: 400,
+        error: `"${record.name.slice(0, 80)}" is not a PNG, JPG or PDF image.`,
+      };
+    }
+    // Reject oversized base64 before decoding it into memory.
+    const maxBase64Chars = Math.ceil(MAX_LATEX_ASSET_BYTES / 3) * 4 + 16;
+    if (record.data.length > maxBase64Chars) {
+      return {
+        ok: false,
+        status: 413,
+        error: `"${cleanName}" is larger than ${formatLatexMegabytes(
+          MAX_LATEX_ASSET_BYTES
+        )} MB.`,
+      };
+    }
+    const base64 = record.data.replace(/\s+/g, "");
+    if (base64.length === 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
+      return {
+        ok: false,
+        status: 400,
+        error: `"${cleanName}" could not be decoded.`,
+      };
+    }
+    const data = Buffer.from(base64, "base64");
+    if (data.length === 0) {
+      return { ok: false, status: 400, error: `"${cleanName}" is empty.` };
+    }
+    if (data.length > MAX_LATEX_ASSET_BYTES) {
+      return {
+        ok: false,
+        status: 413,
+        error: `"${cleanName}" is larger than ${formatLatexMegabytes(
+          MAX_LATEX_ASSET_BYTES
+        )} MB.`,
+      };
+    }
+    totalBytes += data.length;
+    if (totalBytes > MAX_LATEX_ASSETS_TOTAL_BYTES) {
+      return {
+        ok: false,
+        status: 413,
+        error: `Images are too large — keep the total under ${formatLatexMegabytes(
+          MAX_LATEX_ASSETS_TOTAL_BYTES
+        )} MB.`,
+      };
+    }
+    const ext = cleanName.slice(cleanName.lastIndexOf(".") + 1);
+    if (!assetMatchesExtension(ext, data)) {
+      return {
+        ok: false,
+        status: 400,
+        error: `"${cleanName}" does not look like a valid ${ext.toUpperCase()} file.`,
+      };
+    }
+    const uniqueName = uniqueLatexAssetName(cleanName, taken);
+    taken.push(uniqueName);
+    assets.push({ name: uniqueName, data });
+  }
+  return { ok: true, assets };
+}
 
 type Engine = LatexEngine;
 
@@ -232,6 +358,7 @@ export async function POST(req: NextRequest) {
     code?: unknown;
     engine?: unknown;
     stopOnError?: unknown;
+    assets?: unknown;
   };
   if (typeof payload?.code !== "string" || payload.code.trim() === "") {
     return NextResponse.json(
@@ -251,6 +378,15 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
+
+  const assetsResult = parseAssets(payload.assets);
+  if (!assetsResult.ok) {
+    return NextResponse.json(
+      { ok: false, error: assetsResult.error },
+      { status: assetsResult.status }
+    );
+  }
+  const assets = assetsResult.assets;
 
   const engine: Engine = payload.engine;
   const stopOnError = payload.stopOnError === true;
@@ -287,6 +423,13 @@ export async function POST(req: NextRequest) {
     const mainFile = "main.tex";
     const mainPath = path.join(workDir, mainFile);
     await fs.writeFile(mainPath, prepared.code, "utf8");
+
+    // Images attached in the editor live only in this throwaway directory,
+    // next to main.tex, so \includegraphics{photo.png} just works. The whole
+    // directory is removed in `finally` right after the compile finishes.
+    for (const asset of assets) {
+      await fs.writeFile(path.join(workDir, asset.name), asset.data);
+    }
 
     const engineArgs = [
       "-interaction=nonstopmode",

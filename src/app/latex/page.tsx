@@ -18,12 +18,16 @@ import {
   ExternalLink,
   FileCode2,
   FileText,
+  ImagePlus,
   Info,
   Keyboard,
   Loader2,
   Play,
+  Plus,
   Sparkles,
   Terminal,
+  Trash2,
+  Upload,
   Wand2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -41,7 +45,15 @@ import { LatexEditor, type LatexEditorHandle } from "@/components/latex-editor";
 import { PdfCanvasPreview } from "@/components/pdf-canvas-preview";
 import { cn, formatBytes } from "@/lib/utils";
 import {
+  LATEX_ASSET_ACCEPT,
   LATEX_ENGINES,
+  MAX_LATEX_ASSETS,
+  MAX_LATEX_ASSET_BYTES,
+  MAX_LATEX_ASSETS_TOTAL_BYTES,
+  formatLatexMegabytes,
+  latexIncludeGraphics,
+  sanitizeLatexAssetName,
+  uniqueLatexAssetName,
   type LatexCompileResponse,
   type LatexDiagnostic,
   type LatexEngine,
@@ -137,6 +149,28 @@ And an aligned display:
 `;
 
 type CompileResult = Omit<LatexCompileResponse, "pdfBase64">;
+
+/** An image attached to the document, held only in this browser tab. */
+type AttachedAsset = {
+  id: string;
+  name: string;
+  size: number;
+  base64: string;
+  previewUrl: string | null;
+};
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      resolve(result.slice(result.indexOf(",") + 1));
+    };
+    reader.onerror = () =>
+      reject(reader.error ?? new Error("Could not read the file"));
+    reader.readAsDataURL(file);
+  });
+}
 
 function bytesFromBase64(base64: string): Uint8Array {
   const binary = atob(base64);
@@ -314,9 +348,13 @@ export default function LatexPage() {
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfSize, setPdfSize] = useState<number | null>(null);
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
+  const [assets, setAssets] = useState<AttachedAsset[]>([]);
+  const [readingAssets, setReadingAssets] = useState(false);
 
   const editorApi = useRef<LatexEditorHandle | null>(null);
   const codeRef = useRef(code);
+  const assetsRef = useRef<AttachedAsset[]>([]);
+  const assetInputRef = useRef<HTMLInputElement>(null);
   const compiledCodeRef = useRef<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef(0);
@@ -377,8 +415,114 @@ export default function LatexPage() {
     return () => {
       controllerRef.current?.abort();
       if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current);
+      for (const asset of assetsRef.current) {
+        if (asset.previewUrl) URL.revokeObjectURL(asset.previewUrl);
+      }
     };
   }, []);
+
+  // ------------------------------------------------------------------
+  // Images (kept in this tab's memory only)
+  // ------------------------------------------------------------------
+  const addAssets = useCallback(async (files: FileList | File[]) => {
+    const incoming = Array.from(files);
+    if (!incoming.length) return;
+    const taken = assetsRef.current.map((asset) => asset.name);
+    let total = assetsRef.current.reduce((sum, asset) => sum + asset.size, 0);
+    const added: AttachedAsset[] = [];
+    setReadingAssets(true);
+    try {
+      for (const file of incoming) {
+        if (assetsRef.current.length + added.length >= MAX_LATEX_ASSETS) {
+          toast.error(
+            `You can attach up to ${MAX_LATEX_ASSETS} images per document.`
+          );
+          break;
+        }
+        const safeName = sanitizeLatexAssetName(file.name);
+        if (!safeName) {
+          toast.error(
+            `${file.name}: only PNG, JPG and PDF files are supported.`
+          );
+          continue;
+        }
+        if (file.size === 0) {
+          toast.error(`${file.name} is empty.`);
+          continue;
+        }
+        if (file.size > MAX_LATEX_ASSET_BYTES) {
+          toast.error(
+            `${file.name} is larger than ${formatLatexMegabytes(
+              MAX_LATEX_ASSET_BYTES
+            )} MB.`
+          );
+          continue;
+        }
+        if (total + file.size > MAX_LATEX_ASSETS_TOTAL_BYTES) {
+          toast.error(
+            `Images would exceed the ${formatLatexMegabytes(
+              MAX_LATEX_ASSETS_TOTAL_BYTES
+            )} MB total limit.`
+          );
+          continue;
+        }
+        try {
+          const base64 = await fileToBase64(file);
+          const name = uniqueLatexAssetName(safeName, taken);
+          taken.push(name);
+          total += file.size;
+          added.push({
+            id:
+              typeof crypto !== "undefined" && "randomUUID" in crypto
+                ? crypto.randomUUID()
+                : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            name,
+            size: file.size,
+            base64,
+            previewUrl: /\.(png|jpe?g)$/i.test(name)
+              ? URL.createObjectURL(file)
+              : null,
+          });
+        } catch {
+          toast.error(`Could not read ${file.name}.`);
+        }
+      }
+      if (added.length > 0) {
+        const next = [...assetsRef.current, ...added];
+        assetsRef.current = next;
+        setAssets(next);
+        toast.success(
+          added.length === 1
+            ? `Added ${added[0].name}`
+            : `Added ${added.length} images`
+        );
+      }
+    } finally {
+      setReadingAssets(false);
+    }
+  }, []);
+
+  const removeAsset = useCallback((id: string) => {
+    const target = assetsRef.current.find((asset) => asset.id === id);
+    if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+    const next = assetsRef.current.filter((asset) => asset.id !== id);
+    assetsRef.current = next;
+    setAssets(next);
+  }, []);
+
+  const copyAssetCode = async (name: string) => {
+    try {
+      await navigator.clipboard.writeText(latexIncludeGraphics(name));
+      toast.success("Image code copied");
+    } catch {
+      toast.error("Could not copy the image code");
+    }
+  };
+
+  const insertAssetCode = (name: string) => {
+    editorApi.current?.insertText(`${latexIncludeGraphics(name)}\n`);
+    toast.success(`Inserted ${name}`);
+  };
 
   // ------------------------------------------------------------------
   // Compile
@@ -405,7 +549,15 @@ export default function LatexPage() {
         const response = await fetch("/api/latex", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code: source, engine, stopOnError }),
+          body: JSON.stringify({
+            code: source,
+            engine,
+            stopOnError,
+            assets: assetsRef.current.map((asset) => ({
+              name: asset.name,
+              data: asset.base64,
+            })),
+          }),
           signal: controller.signal,
         });
         const data = (await response.json().catch(() => null)) as
@@ -628,6 +780,149 @@ export default function LatexPage() {
                 apiRef={editorApi}
               />
             </div>
+          </div>
+
+          <div className="border-t border-border/50 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="flex items-center gap-2 text-sm font-medium">
+                  <ImagePlus className="h-4 w-4 text-primary" />
+                  Images
+                  {assets.length > 0 && (
+                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">
+                      {assets.length}/{MAX_LATEX_ASSETS}
+                    </span>
+                  )}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Upload PNG, JPG or PDF files (up to {MAX_LATEX_ASSETS},{" "}
+                  {formatLatexMegabytes(MAX_LATEX_ASSET_BYTES)} MB each,{" "}
+                  {formatLatexMegabytes(MAX_LATEX_ASSETS_TOTAL_BYTES)} MB total),
+                  then use{" "}
+                  <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
+                    {"\\includegraphics{name}"}
+                  </code>{" "}
+                  in your document. They live only in this tab — closing it
+                  clears them.
+                </p>
+              </div>
+              <div className="shrink-0">
+                <input
+                  ref={assetInputRef}
+                  type="file"
+                  accept={LATEX_ASSET_ACCEPT}
+                  multiple
+                  className="hidden"
+                  onChange={(event) => {
+                    const files = event.target.files;
+                    if (files && files.length > 0) void addAssets(files);
+                    event.target.value = "";
+                  }}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => assetInputRef.current?.click()}
+                  disabled={
+                    readingAssets || assets.length >= MAX_LATEX_ASSETS
+                  }
+                >
+                  {readingAssets ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Upload className="h-4 w-4" />
+                  )}
+                  Upload images
+                </Button>
+              </div>
+            </div>
+
+            {assets.length > 0 && (
+              <ul className="mt-3 space-y-2">
+                {assets.map((asset) => (
+                  <li
+                    key={asset.id}
+                    className="flex items-center gap-3 rounded-xl border border-border/60 bg-muted/20 p-2"
+                  >
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/60 bg-background">
+                      {asset.previewUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={asset.previewUrl}
+                          alt=""
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <FileText className="h-5 w-5 text-muted-foreground" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-mono text-xs font-medium">
+                        {asset.name}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {formatBytes(asset.size)}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span
+                        className="inline-flex"
+                        data-tooltip={`Copy ${latexIncludeGraphics(asset.name)}`}
+                      >
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8"
+                          onClick={() => void copyAssetCode(asset.name)}
+                          aria-label={`Copy LaTeX for ${asset.name}`}
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </Button>
+                      </span>
+                      <span
+                        className="inline-flex"
+                        data-tooltip="Insert at the cursor"
+                      >
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-8 px-2 text-xs"
+                          onClick={() => insertAssetCode(asset.name)}
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Insert
+                        </Button>
+                      </span>
+                      <span
+                        className="inline-flex"
+                        data-tooltip={`Remove ${asset.name}`}
+                      >
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                          onClick={() => removeAsset(asset.id)}
+                          aria-label={`Remove ${asset.name}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              Each compile gets a temporary copy next to main.tex, deleted by
+              the server as soon as the build finishes. Use XeLaTeX or
+              pdfLaTeX for PNG/JPG/PDF images (the classic LaTeX → DVI engine
+              needs EPS).
+            </p>
           </div>
 
           <CardContent className="space-y-3 p-4">
@@ -1028,6 +1323,15 @@ export default function LatexPage() {
                   <li>
                     • With auto-compile on, the document rebuilds three seconds
                     after you stop typing — no need to press Compile every time.
+                  </li>
+                  <li>
+                    • Upload images in the <strong>Images</strong> panel and
+                    include them with{" "}
+                    <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
+                      {"\\includegraphics{filename}"}
+                    </code>
+                    ; they stay in this tab only and are deleted when you close
+                    it.
                   </li>
                   <li>
                     • Your code is saved in this browser; it is sent to the
