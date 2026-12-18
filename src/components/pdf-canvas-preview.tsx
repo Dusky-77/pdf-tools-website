@@ -2,26 +2,163 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
-import {
-  ChevronLeft,
-  ChevronRight,
-  FileWarning,
-  Loader2,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, FileWarning, Loader2, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getPdfjs } from "@/lib/pdf-preview";
 import { cn } from "@/lib/utils";
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
+const PAGE_GAP = 14;
+const MAX_CANVAS_WIDTH = 2200;
+
+type PageSize = { width: number; height: number };
 
 /**
- * In-page PDF viewer backed by pdf.js. Unlike an <iframe> pointing at the
- * blob, this renders identically in every browser — including iOS Safari and
- * Android Chrome, where inline PDFs are unreliable — and only keeps one page
- * rasterised in memory at a time.
+ * Single page of the continuous PDF view. Pages only rasterise while they are
+ * near the viewport (900 px of overscan) so a 100-page document still opens
+ * instantly and memory stays bounded.
+ */
+function PdfPageView({
+  doc,
+  pageNumber,
+  width,
+  height,
+}: {
+  doc: PDFDocumentProxy;
+  pageNumber: number;
+  width: number;
+  height: number;
+}) {
+  const holderRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const taskRef = useRef<RenderTask | null>(null);
+  const [near, setNear] = useState(
+    () => typeof IntersectionObserver === "undefined"
+  );
+  const [rendered, setRendered] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const holder = holderRef.current;
+    if (!holder || typeof IntersectionObserver === "undefined") return;
+    const scroller = holder.closest("[data-pdf-scroll]");
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        if (entry.isIntersecting) {
+          setNear(true);
+        } else {
+          // Far outside the viewport: drop the bitmap to keep memory small.
+          const canvas = canvasRef.current;
+          if (canvas) {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+          setRendered(false);
+          setNear(false);
+        }
+      },
+      { root: scroller instanceof Element ? scroller : null, rootMargin: "1200px 0px" }
+    );
+    observer.observe(holder);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!near || width <= 0) return;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const pdfPage = await doc.getPage(pageNumber);
+        if (cancelled) return;
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+
+        const base = pdfPage.getViewport({ scale: 1 });
+        const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2);
+        const targetWidth = Math.min(MAX_CANVAS_WIDTH, Math.round(width * dpr));
+        const viewport = pdfPage.getViewport({ scale: targetWidth / base.width });
+
+        canvas.width = Math.max(1, Math.ceil(viewport.width));
+        canvas.height = Math.max(1, Math.ceil(viewport.height));
+        const ctx = canvas.getContext("2d", { alpha: false });
+        if (!ctx) throw new Error("Canvas 2D is not available");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        const task = pdfPage.render({ canvasContext: ctx, viewport });
+        taskRef.current = task;
+        await task.promise;
+        if (cancelled) return;
+        taskRef.current = null;
+        pdfPage.cleanup();
+        setRendered(true);
+        setFailed(false);
+      } catch (err) {
+        if (cancelled) return;
+        const name = (err as { name?: string } | null)?.name;
+        if (name === "RenderingCancelledException") return;
+        console.warn("LaTeX PDF preview failed to render page", pageNumber, err);
+        setFailed(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      try {
+        taskRef.current?.cancel();
+      } catch {
+        // already finished
+      }
+      taskRef.current = null;
+    };
+  }, [near, doc, pageNumber, width]);
+
+  return (
+    <div
+      ref={holderRef}
+      data-pdf-page={pageNumber}
+      className="relative shrink-0 overflow-hidden rounded-md bg-white shadow-lg ring-1 ring-black/5"
+      style={{ width, height }}
+    >
+      {!rendered && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-100 text-slate-400">
+          {failed ? (
+            <>
+              <FileWarning className="h-5 w-5" />
+              <span className="px-4 text-center text-[11px]">
+                Page {pageNumber} could not be rendered here.
+              </span>
+            </>
+          ) : (
+            <>
+              <Loader2 className="h-5 w-5 animate-spin" />
+              <span className="text-[11px]">Page {pageNumber}</span>
+            </>
+          )}
+        </div>
+      )}
+      <canvas
+        ref={canvasRef}
+        aria-label={`PDF page ${pageNumber}`}
+        role="img"
+        className={cn(
+          "absolute inset-0 block h-full w-full transition-opacity duration-300",
+          rendered ? "opacity-100" : "opacity-0"
+        )}
+      />
+    </div>
+  );
+}
+
+/**
+ * In-page PDF viewer backed by pdf.js. Unlike an <iframe> pointing at the blob,
+ * this renders identically in every browser — including iOS Safari and Android
+ * Chrome, where inline PDFs are unreliable — and shows the document as one
+ * continuously scrolling stack of pages instead of a page-at-a-time viewer.
  *
  * The component is remounted (via `key`) for every new compile, so `bytes`
  * is treated as immutable for the lifetime of the instance.
@@ -34,14 +171,13 @@ export function PdfCanvasPreview({
   className?: string;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
   const docRef = useRef<PDFDocumentProxy | null>(null);
-  const renderTaskRef = useRef<RenderTask | null>(null);
 
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
-  const [page, setPage] = useState(1);
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [rendering, setRendering] = useState(true);
+  const [pageSizes, setPageSizes] = useState<PageSize[]>([]);
+  const [currentPage, setCurrentPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [hostWidth, setHostWidth] = useState(0);
   const [zoom, setZoom] = useState(1);
@@ -55,7 +191,6 @@ export function PdfCanvasPreview({
     if (clamped === zoomRef.current) return;
     zoomRef.current = clamped;
     setZoom(clamped);
-    setRendering(true);
   }, []);
 
   // Ctrl/Cmd + wheel (and trackpad pinch, which Chrome reports as ctrl+wheel)
@@ -94,7 +229,8 @@ export function PdfCanvasPreview({
     return () => host.removeEventListener("wheel", onWheel);
   }, [applyZoom]);
 
-  // Load the document once.
+  // Load the document once, then fetch every page's aspect ratio so the
+  // placeholders have the right height before their pixels are ready.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -109,24 +245,28 @@ export function PdfCanvasPreview({
         docRef.current = loaded;
         setDoc(loaded);
         setNumPages(loaded.numPages);
+        setCurrentPage(1);
+
+        const sizes: PageSize[] = [];
+        for (let index = 1; index <= loaded.numPages; index += 1) {
+          const page = await loaded.getPage(index);
+          const viewport = page.getViewport({ scale: 1 });
+          sizes.push({ width: viewport.width, height: viewport.height });
+          page.cleanup();
+          if (cancelled) return;
+        }
+        setPageSizes(sizes);
       } catch (err) {
         if (cancelled) return;
         console.warn("LaTeX PDF preview failed to load", err);
         setError(
           "The preview could not be rendered here. The PDF itself was produced — use the PDF button to download it."
         );
-        setRendering(false);
       }
     })();
 
     return () => {
       cancelled = true;
-      try {
-        renderTaskRef.current?.cancel();
-      } catch {
-        // already finished
-      }
-      renderTaskRef.current = null;
       if (docRef.current) {
         void docRef.current.destroy().catch(() => undefined);
         docRef.current = null;
@@ -134,7 +274,7 @@ export function PdfCanvasPreview({
     };
   }, [bytes]);
 
-  // Track the available width so the page is re-rendered crisply on resize.
+  // Track the available width so pages are re-rendered crisply on resize.
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
@@ -148,9 +288,7 @@ export function PdfCanvasPreview({
     };
     measure();
     const observer =
-      typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(measure)
-        : null;
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
     observer?.observe(host);
     window.addEventListener("resize", measure);
     return () => {
@@ -160,73 +298,50 @@ export function PdfCanvasPreview({
     };
   }, []);
 
-  // Render the current page to a JPEG data URL.
+  // Keep the "Page X of N" label in sync with the continuous scroller.
   useEffect(() => {
-    if (!doc || hostWidth === 0) return;
-    let cancelled = false;
-    const pageNumber = Math.max(1, Math.min(page, numPages || 1));
-    const baseWidth = Math.min(Math.max(hostWidth - 24, 240), 860);
-    const displayWidth = Math.round(baseWidth * zoom);
-    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2);
-    const targetWidth = Math.min(3000, Math.round(displayWidth * dpr));
-
-    (async () => {
-      try {
-        renderTaskRef.current?.cancel();
-        const pdfPage = await doc.getPage(pageNumber);
-        if (cancelled) return;
-        const base = pdfPage.getViewport({ scale: 1 });
-        const viewport = pdfPage.getViewport({
-          scale: targetWidth / base.width,
-        });
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.ceil(viewport.width));
-        canvas.height = Math.max(1, Math.ceil(viewport.height));
-        const ctx = canvas.getContext("2d", { alpha: false });
-        if (!ctx) throw new Error("Canvas 2D is not available");
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        const task = pdfPage.render({ canvasContext: ctx, viewport });
-        renderTaskRef.current = task;
-        await task.promise;
-        renderTaskRef.current = null;
-        if (cancelled) return;
-        const url = canvas.toDataURL("image/jpeg", 0.9);
-        canvas.width = 0;
-        canvas.height = 0;
-        pdfPage.cleanup();
-        setImageUrl(url);
-        setRendering(false);
-      } catch (err) {
-        if (cancelled) return;
-        const name = (err as { name?: string } | null)?.name;
-        if (name === "RenderingCancelledException") return;
-        console.warn("LaTeX PDF preview failed to render", err);
-        setError(
-          "This page could not be rendered. Use the PDF button to download the document instead."
-        );
-        setRendering(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      try {
-        renderTaskRef.current?.cancel();
-      } catch {
-        // already finished
-      }
-      renderTaskRef.current = null;
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const pages = scroller.querySelectorAll<HTMLElement>("[data-pdf-page]");
+      if (!pages.length) return;
+      const probe = scroller.scrollTop + 40;
+      let next = 1;
+      pages.forEach((element, index) => {
+        if (element.offsetTop <= probe) next = index + 1;
+      });
+      setCurrentPage((previous) => (previous === next ? previous : next));
     };
-  }, [doc, page, numPages, hostWidth, zoom]);
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(update);
+    };
+    update();
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      scroller.removeEventListener("scroll", onScroll);
+    };
+  }, [pageSizes.length]);
 
   const baseWidth = Math.min(Math.max(hostWidth - 24, 240), 860);
   const displayWidth = Math.round(baseWidth * zoom);
-  const goTo = (next: number) => {
+
+  const scrollToPage = (next: number) => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
     const clamped = Math.max(1, Math.min(next, numPages || 1));
-    if (clamped === page) return;
-    setRendering(true);
-    setPage(clamped);
+    const target = scroller.querySelector<HTMLElement>(
+      `[data-pdf-page="${clamped}"]`
+    );
+    if (!target) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scroller.scrollTo({
+      top: target.offsetTop - 12,
+      behavior: reduce ? "auto" : "smooth",
+    });
   };
 
   return (
@@ -239,6 +354,7 @@ export function PdfCanvasPreview({
       )}
     >
       <div
+        ref={scrollerRef}
         data-pdf-scroll
         className="relative flex-1 overflow-auto overscroll-contain p-3"
       >
@@ -247,30 +363,32 @@ export function PdfCanvasPreview({
             <FileWarning className="h-6 w-6 text-amber-500" />
             <p className="max-w-xs">{error}</p>
           </div>
-        ) : imageUrl ? (
-          <div className="flex min-h-full items-start justify-center">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={imageUrl}
-              alt={`PDF page ${page}`}
-              draggable={false}
-              className="h-auto max-w-none rounded-md bg-white shadow-lg ring-1 ring-black/5"
-              style={{ width: displayWidth }}
-            />
+        ) : doc && numPages > 0 ? (
+          <div className="flex flex-col items-center">
+            {Array.from({ length: numPages }, (_, index) => {
+              const size = pageSizes[index];
+              const ratio = size ? size.height / size.width : 1.4142;
+              return (
+                <div
+                  key={index}
+                  style={{
+                    marginBottom: index === numPages - 1 ? 0 : PAGE_GAP,
+                  }}
+                >
+                  <PdfPageView
+                    doc={doc}
+                    pageNumber={index + 1}
+                    width={displayWidth}
+                    height={Math.round(displayWidth * ratio)}
+                  />
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin" />
             Rendering preview…
-          </div>
-        )}
-
-        {rendering && imageUrl && !error && (
-          <div className="pointer-events-none absolute inset-0 flex items-start justify-center bg-background/20 pt-6">
-            <span className="flex items-center gap-1.5 rounded-full border border-border/60 bg-background/95 px-3 py-1 text-xs font-medium shadow-sm">
-              <Loader2 className="h-3 w-3 animate-spin" />
-              Rendering page {page}…
-            </span>
           </div>
         )}
       </div>
@@ -310,28 +428,28 @@ export function PdfCanvasPreview({
           </Button>
         </div>
 
-        {numPages > 1 && !error ? (
+        {numPages > 0 && !error ? (
           <div className="flex items-center gap-3">
             <Button
               size="sm"
               variant="outline"
               className="h-7 px-2"
-              onClick={() => goTo(page - 1)}
-              disabled={page <= 1 || rendering}
+              onClick={() => scrollToPage(currentPage - 1)}
+              disabled={currentPage <= 1}
               aria-label="Previous page"
               data-tooltip="Previous page"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </Button>
             <span className="text-xs tabular-nums text-muted-foreground">
-              Page {page} of {numPages}
+              Page {currentPage} of {numPages}
             </span>
             <Button
               size="sm"
               variant="outline"
               className="h-7 px-2"
-              onClick={() => goTo(page + 1)}
-              disabled={page >= numPages || rendering}
+              onClick={() => scrollToPage(currentPage + 1)}
+              disabled={currentPage >= numPages}
               aria-label="Next page"
               data-tooltip="Next page"
             >

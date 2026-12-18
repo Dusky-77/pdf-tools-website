@@ -8,8 +8,9 @@ import { useEffect } from "react";
  * Mouse wheels deliver discrete jumps (especially on Windows). This module
  * eases the page (or the nearest scrollable panel under the cursor) toward an
  * accumulated target with a frame-rate independent lerp and a per-frame speed
- * cap, so scrolling flows instead of stepping. When an inner panel reaches its
- * edge the remaining delta is handed to the page so scrolling never stops dead.
+ * cap, so scrolling flows instead of stepping. Wheel input over an inner
+ * scrollable panel is always captured by that panel: reaching its edge must
+ * never start scrolling the page behind it (code editor, PDF preview, logs).
  *
  * IMPORTANT: CSS `scroll-behavior: smooth` must stay OFF on html and overflow
  * containers. With it on, every per-frame position write started a fresh
@@ -210,18 +211,15 @@ export function SmoothScroll() {
         if (window.getComputedStyle(document.body).overflow === "hidden") return;
       }
       const leftover = push(primary, horizontal, delta);
-      let consumed = leftover !== delta;
+      const consumed = leftover !== delta;
 
-      // Hand the remainder to the page so an inner panel reaching its edge
-      // continues into a single, unbroken scroll. Menus marked
-      // `data-scroll-contain` (e.g. dropdown listboxes) keep the wheel to
-      // themselves instead of scrolling the page underneath.
-      if (leftover !== 0 && !isWindow(primary)) {
-        const contained = primary instanceof Element && primary.hasAttribute("data-scroll-contain");
-        if (!contained) {
-          const pageLeftover = push(window, horizontal, leftover);
-          if (pageLeftover !== leftover) consumed = true;
-        }
+      // Inner panels are a scroll trap: once the wheel starts inside one, the
+      // page behind it stays put — even when the panel hits its top/bottom.
+      // Native wheel scrolling is suppressed so the momentum loop is the only
+      // thing moving the panel (prevents double-speed / jumpy edge scrolling).
+      if (!isWindow(primary)) {
+        e.preventDefault();
+        return;
       }
 
       if (consumed) e.preventDefault();

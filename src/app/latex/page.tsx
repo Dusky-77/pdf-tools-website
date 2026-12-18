@@ -7,7 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
   AlertTriangle,
@@ -43,6 +43,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { LatexEditor, type LatexEditorHandle } from "@/components/latex-editor";
 import { PdfCanvasPreview } from "@/components/pdf-canvas-preview";
+import { AnimatedCollapse } from "@/components/animated-collapse";
 import { cn, formatBytes } from "@/lib/utils";
 import {
   LATEX_ASSET_ACCEPT,
@@ -350,6 +351,9 @@ export default function LatexPage() {
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
   const [assets, setAssets] = useState<AttachedAsset[]>([]);
   const [readingAssets, setReadingAssets] = useState(false);
+  const [draggingAssets, setDraggingAssets] = useState(false);
+  const [warningsOpen, setWarningsOpen] = useState(true);
+  const [logOpen, setLogOpen] = useState(false);
 
   const editorApi = useRef<LatexEditorHandle | null>(null);
   const codeRef = useRef(code);
@@ -410,6 +414,9 @@ export default function LatexPage() {
       // ignore
     }
   }, [engine, stopOnError, autoCompile, hydrated]);
+
+  // Each new build starts with warnings visible only when there are no errors,
+  // and the raw log collapsed — both are animated disclosures now.
 
   useEffect(() => {
     return () => {
@@ -572,6 +579,8 @@ export default function LatexPage() {
 
         const { pdfBase64, ...meta } = data;
         setResult(meta);
+        setWarningsOpen(meta.errors.length === 0);
+        setLogOpen(false);
         compiledCodeRef.current = source;
 
         applyPdf(pdfBase64 ?? null);
@@ -683,6 +692,8 @@ export default function LatexPage() {
   const loadExample = () => {
     updateCode(DEFAULT_DOC);
     setResult(null);
+    setWarningsOpen(true);
+    setLogOpen(false);
     setFatalError(null);
     applyPdf(null);
     editorApi.current?.setErrorLines([]);
@@ -733,6 +744,7 @@ export default function LatexPage() {
         {/* ------------------------------------------------------------------
             Editor column
         ------------------------------------------------------------------ */}
+        <div className="min-w-0 space-y-5">
         <Card className="min-w-0 overflow-hidden">
           <CardHeader className="space-y-3 pb-4">
             <div className="flex items-start justify-between gap-3">
@@ -780,149 +792,6 @@ export default function LatexPage() {
                 apiRef={editorApi}
               />
             </div>
-          </div>
-
-          <div className="border-t border-border/50 p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="flex items-center gap-2 text-sm font-medium">
-                  <ImagePlus className="h-4 w-4 text-primary" />
-                  Images
-                  {assets.length > 0 && (
-                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">
-                      {assets.length}/{MAX_LATEX_ASSETS}
-                    </span>
-                  )}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Upload PNG, JPG or PDF files (up to {MAX_LATEX_ASSETS},{" "}
-                  {formatLatexMegabytes(MAX_LATEX_ASSET_BYTES)} MB each,{" "}
-                  {formatLatexMegabytes(MAX_LATEX_ASSETS_TOTAL_BYTES)} MB total),
-                  then use{" "}
-                  <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
-                    {"\\includegraphics{name}"}
-                  </code>{" "}
-                  in your document. They live only in this tab — closing it
-                  clears them.
-                </p>
-              </div>
-              <div className="shrink-0">
-                <input
-                  ref={assetInputRef}
-                  type="file"
-                  accept={LATEX_ASSET_ACCEPT}
-                  multiple
-                  className="hidden"
-                  onChange={(event) => {
-                    const files = event.target.files;
-                    if (files && files.length > 0) void addAssets(files);
-                    event.target.value = "";
-                  }}
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => assetInputRef.current?.click()}
-                  disabled={
-                    readingAssets || assets.length >= MAX_LATEX_ASSETS
-                  }
-                >
-                  {readingAssets ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Upload className="h-4 w-4" />
-                  )}
-                  Upload images
-                </Button>
-              </div>
-            </div>
-
-            {assets.length > 0 && (
-              <ul className="mt-3 space-y-2">
-                {assets.map((asset) => (
-                  <li
-                    key={asset.id}
-                    className="flex items-center gap-3 rounded-xl border border-border/60 bg-muted/20 p-2"
-                  >
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/60 bg-background">
-                      {asset.previewUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={asset.previewUrl}
-                          alt=""
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <FileText className="h-5 w-5 text-muted-foreground" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-mono text-xs font-medium">
-                        {asset.name}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {formatBytes(asset.size)}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <span
-                        className="inline-flex"
-                        data-tooltip={`Copy ${latexIncludeGraphics(asset.name)}`}
-                      >
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8"
-                          onClick={() => void copyAssetCode(asset.name)}
-                          aria-label={`Copy LaTeX for ${asset.name}`}
-                        >
-                          <Copy className="h-3.5 w-3.5" />
-                        </Button>
-                      </span>
-                      <span
-                        className="inline-flex"
-                        data-tooltip="Insert at the cursor"
-                      >
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-8 px-2 text-xs"
-                          onClick={() => insertAssetCode(asset.name)}
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          Insert
-                        </Button>
-                      </span>
-                      <span
-                        className="inline-flex"
-                        data-tooltip={`Remove ${asset.name}`}
-                      >
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                          onClick={() => removeAsset(asset.id)}
-                          aria-label={`Remove ${asset.name}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <p className="mt-2 text-[11px] text-muted-foreground">
-              Each compile gets a temporary copy next to main.tex, deleted by
-              the server as soon as the build finishes. Use XeLaTeX or
-              pdfLaTeX for PNG/JPG/PDF images (the classic LaTeX → DVI engine
-              needs EPS).
-            </p>
           </div>
 
           <CardContent className="space-y-3 p-4">
@@ -1030,6 +899,232 @@ export default function LatexPage() {
           </CardContent>
         </Card>
 
+        <Card className="overflow-hidden">
+          <CardHeader className="space-y-2 pb-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <ImagePlus className="h-4 w-4 text-primary" />
+                  Images
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+                    {assets.length} / {MAX_LATEX_ASSETS}
+                  </span>
+                </CardTitle>
+                <CardDescription className="mt-1">
+                  PNG, JPG or PDF. Up to {MAX_LATEX_ASSETS} files,{" "}
+                  {formatLatexMegabytes(MAX_LATEX_ASSET_BYTES)} MB each and{" "}
+                  {formatLatexMegabytes(MAX_LATEX_ASSETS_TOTAL_BYTES)} MB in
+                  total. They stay in this tab only.
+                </CardDescription>
+              </div>
+              <div className="shrink-0">
+                <input
+                  ref={assetInputRef}
+                  type="file"
+                  accept={LATEX_ASSET_ACCEPT}
+                  multiple
+                  className="hidden"
+                  onChange={(event) => {
+                    const files = event.target.files;
+                    if (files && files.length > 0) void addAssets(files);
+                    event.target.value = "";
+                  }}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => assetInputRef.current?.click()}
+                  disabled={
+                    readingAssets || assets.length >= MAX_LATEX_ASSETS
+                  }
+                >
+                  {readingAssets ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Upload className="h-4 w-4" />
+                  )}
+                  Upload images
+                </Button>
+              </div>
+            </div>
+          </CardHeader>
+
+          <CardContent className="space-y-3 border-t border-border/50 p-4">
+            <div
+              onDragEnter={(event) => {
+                event.preventDefault();
+                setDraggingAssets(true);
+              }}
+              onDragOver={(event) => {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "copy";
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+                  setDraggingAssets(false);
+                }
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDraggingAssets(false);
+                const files = event.dataTransfer.files;
+                if (files && files.length > 0) void addAssets(files);
+              }}
+              className={cn(
+                "rounded-2xl border-2 border-dashed transition-colors duration-200",
+                draggingAssets
+                  ? "border-primary/60 bg-primary/5"
+                  : "border-border/60 bg-muted/15",
+                assets.length === 0
+                  ? "flex flex-col items-center justify-center gap-2 px-4 py-8 text-center"
+                  : "p-3"
+              )}
+            >
+              {assets.length === 0 ? (
+                <>
+                  <div
+                    className={cn(
+                      "flex h-12 w-12 items-center justify-center rounded-2xl border border-border/60 bg-background text-muted-foreground shadow-sm transition-transform duration-300",
+                      draggingAssets && "scale-110 text-primary"
+                    )}
+                  >
+                    <ImagePlus className="h-5 w-5" />
+                  </div>
+                  <p className="text-sm font-medium">
+                    {draggingAssets
+                      ? "Drop to attach"
+                      : "Drag images here to attach them"}
+                  </p>
+                  <p className="max-w-sm text-xs text-muted-foreground">
+                    Then insert one with{" "}
+                    <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
+                      {"\\includegraphics{filename}"}
+                    </code>
+                    .
+                  </p>
+                </>
+              ) : (
+                <ul className="grid gap-3 sm:grid-cols-2">
+                  <AnimatePresence initial={false}>
+                    {assets.map((asset) => (
+                      <motion.li
+                        key={asset.id}
+                        layout
+                        initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{
+                          opacity: 0,
+                          scale: 0.94,
+                          transition: { duration: 0.15, ease: "easeIn" },
+                        }}
+                        transition={{
+                          duration: 0.24,
+                          ease: [0.22, 1, 0.36, 1],
+                        }}
+                        className="group flex min-w-0 flex-col overflow-hidden rounded-xl border border-border/60 bg-background/70 shadow-sm transition-shadow hover:shadow-md"
+                      >
+                        <div className="relative flex h-28 items-center justify-center overflow-hidden border-b border-border/50 bg-muted/30 p-2">
+                          {asset.previewUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={asset.previewUrl}
+                              alt={asset.name}
+                              draggable={false}
+                              className="h-full w-full object-contain drop-shadow-sm"
+                            />
+                          ) : (
+                            <div className="flex flex-col items-center gap-1 text-muted-foreground">
+                              <FileText className="h-7 w-7" />
+                              <span className="text-[10px] font-semibold uppercase tracking-wide">
+                                PDF
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex min-w-0 flex-col gap-2 p-2.5">
+                          <div className="min-w-0">
+                            <p
+                              className="truncate font-mono text-xs font-medium"
+                              data-tooltip={`${asset.name} · ${formatBytes(asset.size)}`}
+                            >
+                              {asset.name}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              {formatBytes(asset.size)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <span
+                              className="inline-flex flex-1"
+                              data-tooltip={`Insert ${latexIncludeGraphics(asset.name)} at the cursor`}
+                            >
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-8 w-full px-2 text-xs"
+                                onClick={() => insertAssetCode(asset.name)}
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                                Insert
+                              </Button>
+                            </span>
+                            <span
+                              className="inline-flex"
+                              data-tooltip="Copy the LaTeX snippet"
+                            >
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8"
+                                onClick={() => void copyAssetCode(asset.name)}
+                                aria-label={`Copy LaTeX for ${asset.name}`}
+                              >
+                                <Copy className="h-3.5 w-3.5" />
+                              </Button>
+                            </span>
+                            <span
+                              className="inline-flex"
+                              data-tooltip={`Remove ${asset.name}`}
+                            >
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                onClick={() => removeAsset(asset.id)}
+                                aria-label={`Remove ${asset.name}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </span>
+                          </div>
+                        </div>
+                      </motion.li>
+                    ))}
+                  </AnimatePresence>
+                </ul>
+              )}
+              {readingAssets && (
+                <div className="flex items-center justify-center gap-2 pt-3 text-xs text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Reading images…
+                </div>
+              )}
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              Each compile gets a temporary copy next to main.tex and the server
+              deletes it as soon as the build finishes. Use XeLaTeX or pdfLaTeX
+              for PNG, JPG and PDF images (the classic LaTeX → DVI engine needs
+              EPS); closing the tab clears the list.
+            </p>
+          </CardContent>
+        </Card>
+        </div>
+
         {/* ------------------------------------------------------------------
             Output column
         ------------------------------------------------------------------ */}
@@ -1063,24 +1158,33 @@ export default function LatexPage() {
                 )}
 
                 {result.warnings.length > 0 && (
-                  <details
-                    open={result.errors.length === 0}
-                    className="group space-y-1.5"
-                  >
-                    <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-semibold uppercase tracking-wide text-amber-600 marker:hidden dark:text-amber-400">
-                      <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setWarningsOpen((open) => !open)}
+                      aria-expanded={warningsOpen}
+                      className="flex w-full cursor-pointer items-center gap-1 rounded-md py-0.5 text-left text-xs font-semibold uppercase tracking-wide text-amber-600 transition-colors hover:text-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-amber-400"
+                    >
+                      <ChevronDown
+                        className={cn(
+                          "h-3.5 w-3.5 transition-transform duration-300 ease-out",
+                          warningsOpen && "rotate-180"
+                        )}
+                      />
                       Warnings · {result.warnings.length}
-                    </summary>
-                    <div className="space-y-1.5 pt-1.5">
-                      {result.warnings.map((item, index) => (
-                        <DiagnosticRow
-                          key={`warning-${index}`}
-                          item={item}
-                          onGoToLine={goToLine}
-                        />
-                      ))}
-                    </div>
-                  </details>
+                    </button>
+                    <AnimatedCollapse open={warningsOpen}>
+                      <div className="space-y-1.5 pt-1.5">
+                        {result.warnings.map((item, index) => (
+                          <DiagnosticRow
+                            key={`warning-${index}`}
+                            item={item}
+                            onGoToLine={goToLine}
+                          />
+                        ))}
+                      </div>
+                    </AnimatedCollapse>
+                  </div>
                 )}
               </CardContent>
             </Card>
@@ -1265,37 +1369,48 @@ export default function LatexPage() {
 
           {/* Raw log -------------------------------------------------------- */}
           {result?.log && (
-            <Card>
+            <Card className="overflow-hidden">
               <CardContent className="p-0">
-                <details className="group">
-                  <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-4 py-3 marker:hidden">
-                    <span className="flex items-center gap-2 text-sm font-medium">
-                      <Terminal className="h-4 w-4 text-primary" />
-                      Compiler log
-                      <span className="text-xs font-normal text-muted-foreground">
-                        {result.runs} run{result.runs === 1 ? "" : "s"}
-                      </span>
+                <div className="flex items-center gap-2 px-4 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setLogOpen((open) => !open)}
+                    aria-expanded={logOpen}
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg py-1 text-left transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Terminal className="h-4 w-4 shrink-0 text-primary" />
+                    <span className="text-sm font-medium">Compiler log</span>
+                    <span className="shrink-0 text-xs font-normal text-muted-foreground">
+                      {result.runs} run{result.runs === 1 ? "" : "s"}
                     </span>
-                    <span className="flex items-center gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-xs"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          void copyLog();
-                        }}
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                        Copy
-                      </Button>
-                      <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
-                    </span>
-                  </summary>
+                    <ChevronDown
+                      className={cn(
+                        "ml-auto h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300 ease-out",
+                        logOpen && "rotate-180"
+                      )}
+                    />
+                  </button>
+                  <span
+                    className="inline-flex shrink-0"
+                    data-tooltip="Copy the raw compiler log"
+                  >
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => void copyLog()}
+                      aria-label="Copy the raw compiler log"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy
+                    </Button>
+                  </span>
+                </div>
+                <AnimatedCollapse open={logOpen}>
                   <pre className="max-h-80 w-full max-w-full overflow-auto border-t border-border/50 bg-muted/20 p-4 font-mono text-[11px] leading-relaxed">
                     {result.log}
                   </pre>
-                </details>
+                </AnimatedCollapse>
               </CardContent>
             </Card>
           )}
