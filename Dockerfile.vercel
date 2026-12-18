@@ -35,6 +35,8 @@ RUN apt-get update \
       ca-certificates \
       curl \
       unzip \
+      xz-utils \
+      fontconfig \
       fonts-dejavu-core \
       fonts-liberation \
       fonts-noto-core \
@@ -59,44 +61,6 @@ RUN xelatex --version >/dev/null \
  && dvipdfmx --version >/dev/null \
  && biber --version >/dev/null
 
-# newtx (newtxtext/newtxmath, used by many exam papers) is part of TeX Live's
-# huge fonts-extra collection, so install just that package and its one
-# missing dependency from CTAN instead of pulling ~1.7 GB of extra fonts.
-# Files go into TEXMFLOCAL (/usr/local/share/texmf), then the ls-R database
-# and the map files are regenerated, and a tiny document is compiled at build
-# time so a broken install fails the image build instead of a user's compile.
-RUN set -eux; \
-    curl -fsSL https://mirrors.ctan.org/fonts/newtx.zip -o /tmp/newtx.zip; \
-    curl -fsSL https://mirrors.ctan.org/macros/latex/contrib/mweights.zip -o /tmp/mweights.zip; \
-    mkdir -p /tmp/newtx /tmp/mweights; \
-    unzip -q /tmp/newtx.zip -d /tmp/newtx; \
-    unzip -q /tmp/mweights.zip -d /tmp/mweights; \
-    L=/usr/local/share/texmf; \
-    mkdir -p "$L/tex/latex/newtx" "$L/tex/latex/mweights" \
-             "$L/fonts/tfm/public/newtx" "$L/fonts/vf/public/newtx" \
-             "$L/fonts/type1/public/newtx" "$L/fonts/enc/dvips/newtx" \
-             "$L/fonts/opentype/public/newtx" "$L/fonts/map/dvips/newtx"; \
-    cp -r /tmp/newtx/newtx/tex/. "$L/tex/latex/newtx/"; \
-    cp -r /tmp/newtx/newtx/tfm/. "$L/fonts/tfm/public/newtx/"; \
-    cp -r /tmp/newtx/newtx/vf/. "$L/fonts/vf/public/newtx/"; \
-    cp -r /tmp/newtx/newtx/type1/. "$L/fonts/type1/public/newtx/"; \
-    cp -r /tmp/newtx/newtx/enc/. "$L/fonts/enc/dvips/newtx/"; \
-    cp -r /tmp/newtx/newtx/opentype/. "$L/fonts/opentype/public/newtx/"; \
-    cp -r /tmp/newtx/newtx/map/. "$L/fonts/map/dvips/newtx/"; \
-    cp /tmp/mweights/mweights/mweights.sty "$L/tex/latex/mweights/"; \
-    rm -rf /tmp/newtx.zip /tmp/mweights.zip /tmp/newtx /tmp/mweights; \
-    mktexlsr; \
-    updmap-sys --enable Map=newtx.map; \
-    updmap-sys; \
-    kpsewhich newtxtext.sty; \
-    kpsewhich newtxmath.sty; \
-    kpsewhich mweights.sty; \
-    cd /tmp; \
-    printf '%s\n' '\documentclass{article}' '\usepackage{newtxtext,newtxmath}' '\begin{document}Hello $\int_0^1 x\,dx = \frac{1}{2}$\end{document}' > newtx-test.tex; \
-    xelatex -interaction=nonstopmode -halt-on-error -no-shell-escape newtx-test.tex >/dev/null; \
-    test -s newtx-test.pdf; \
-    rm -f newtx-test.*
-
 # Fonts used by \setmainfont in LaTeX documents. Roboto is in Debian main;
 # Arial comes from Microsoft's core fonts, which live in contrib. The
 # ttf-mscorefonts-installer package asks for the EULA interactively, so
@@ -106,13 +70,49 @@ RUN sed -i -E 's/^Components: .*/Components: main contrib/' /etc/apt/sources.lis
  && echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" | debconf-set-selections \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
-      fontconfig \
       fonts-roboto \
       ttf-mscorefonts-installer \
  && fc-cache -f \
  && rm -rf /var/lib/apt/lists/* \
  && fc-match -f '%{family}\n' Arial | grep -q '^Arial' \
  && fc-match -f '%{family}\n' Roboto | grep -q '^Roboto'
+
+# newtx (newtxtext/newtxmath, used by many exam papers) is part of TeX Live's
+# huge fonts-extra collection (~1.7 GB installed). Install just that package
+# and its one missing dependency from the TeX Live 2024 archive instead: the
+# versions are pinned to the TeX Live 2024 release (the same release Debian
+# trixie ships) so they stay compatible with Debian's LaTeX kernel/fontspec.
+# The archives are in TDS layout: unpack into TEXMFLOCAL. XeLaTeX resolves
+# \setmainfont{TeXGyreTermesX} through fontconfig, which does not scan the TeX
+# trees, so the OpenType fonts are also registered in /usr/local/share/fonts.
+# Finally rebuild ls-R and the map files, then compile a tiny document at build
+# time (printing the TeX log on failure) so a broken install fails loudly.
+RUN set -eux; \
+    L=/usr/local/share/texmf; \
+    base=https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2024/tlnet-final/archive; \
+    curl -fsSL "$base/newtx.tar.xz" -o /tmp/newtx.tar.xz; \
+    curl -fsSL "$base/mweights.tar.xz" -o /tmp/mweights.tar.xz; \
+    mkdir -p "$L" /usr/local/share/fonts/newtx; \
+    tar -xJf /tmp/newtx.tar.xz -C "$L" --exclude='tlpkg/*' --no-same-owner; \
+    tar -xJf /tmp/mweights.tar.xz -C "$L" --exclude='tlpkg/*' --no-same-owner; \
+    rm -f /tmp/newtx.tar.xz /tmp/mweights.tar.xz; \
+    cp "$L"/fonts/opentype/public/newtx/*.otf /usr/local/share/fonts/newtx/; \
+    mktexlsr; \
+    fc-cache -f; \
+    fc-list | grep -i 'TermesX' | head -n 4 || true; \
+    updmap-sys --enable Map=newtx.map; \
+    kpsewhich newtxtext.sty; \
+    kpsewhich newtxmath.sty; \
+    kpsewhich mweights.sty; \
+    kpsewhich newtx.map; \
+    cd /tmp; \
+    printf '%s\n' '\documentclass{article}' '\usepackage{newtxtext,newtxmath}' '\begin{document}Hello $\int_0^1 x\,dx = \frac{1}{2}$\end{document}' > newtx-test.tex; \
+    if ! xelatex -interaction=nonstopmode -halt-on-error -no-shell-escape newtx-test.tex > newtx-test.out 2>&1; then \
+      tail -n 80 newtx-test.out; exit 1; \
+    fi; \
+    test -s newtx-test.pdf; \
+    tail -n 3 newtx-test.out; \
+    rm -f newtx-test.*
 
 # Isolated virtualenv, placed first on PATH so the routes' `python3` lookup
 # resolves to the interpreter that has PyMuPDF and Pillow installed.
