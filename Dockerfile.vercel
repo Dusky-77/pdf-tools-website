@@ -79,9 +79,11 @@ RUN sed -i -E 's/^Components: .*/Components: main contrib/' /etc/apt/sources.lis
 
 # newtx (newtxtext/newtxmath, used by many exam papers) is part of TeX Live's
 # huge fonts-extra collection (~1.7 GB installed). Install just that package
-# and its one missing dependency from the TeX Live 2024 archive instead: the
+# and its two tiny dependencies from the TeX Live 2024 archive instead: the
 # versions are pinned to the TeX Live 2024 release (the same release Debian
 # trixie ships) so they stay compatible with Debian's LaTeX kernel/fontspec.
+# mweights provides mweights.sty and kastrup provides binhex.tex, which both
+# newtxtext and newtxmath \input.
 # The archives are in TDS layout: unpack into TEXMFLOCAL. XeLaTeX resolves
 # \setmainfont{TeXGyreTermesX} through fontconfig, which does not scan the TeX
 # trees, so the OpenType fonts are also registered in /usr/local/share/fonts.
@@ -90,12 +92,12 @@ RUN sed -i -E 's/^Components: .*/Components: main contrib/' /etc/apt/sources.lis
 RUN set -eux; \
     L=/usr/local/share/texmf; \
     base=https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2024/tlnet-final/archive; \
-    curl -fsSL "$base/newtx.tar.xz" -o /tmp/newtx.tar.xz; \
-    curl -fsSL "$base/mweights.tar.xz" -o /tmp/mweights.tar.xz; \
     mkdir -p "$L" /usr/local/share/fonts/newtx; \
-    tar -xJf /tmp/newtx.tar.xz -C "$L" --exclude='tlpkg/*' --no-same-owner; \
-    tar -xJf /tmp/mweights.tar.xz -C "$L" --exclude='tlpkg/*' --no-same-owner; \
-    rm -f /tmp/newtx.tar.xz /tmp/mweights.tar.xz; \
+    for pkg in newtx mweights kastrup; do \
+      curl -fsSL "$base/$pkg.tar.xz" -o "/tmp/$pkg.tar.xz"; \
+      tar -xJf "/tmp/$pkg.tar.xz" -C "$L" --exclude='tlpkg/*' --no-same-owner; \
+      rm -f "/tmp/$pkg.tar.xz"; \
+    done; \
     cp "$L"/fonts/opentype/public/newtx/*.otf /usr/local/share/fonts/newtx/; \
     mktexlsr; \
     fc-cache -f; \
@@ -104,6 +106,7 @@ RUN set -eux; \
     kpsewhich newtxtext.sty; \
     kpsewhich newtxmath.sty; \
     kpsewhich mweights.sty; \
+    kpsewhich binhex.tex; \
     kpsewhich newtx.map; \
     cd /tmp; \
     printf '%s\n' '\documentclass{article}' '\usepackage{newtxtext,newtxmath}' '\begin{document}Hello $\int_0^1 x\,dx = \frac{1}{2}$\end{document}' > newtx-test.tex; \
