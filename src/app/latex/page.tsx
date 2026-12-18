@@ -250,7 +250,7 @@ function DiagnosticRow({
       <button
         type="button"
         onClick={() => onGoToLine(item.line as number)}
-        title="Jump to this line in the editor"
+        data-tooltip="Jump to this line in the editor"
         className={cn(
           "flex w-full items-start gap-2 rounded-lg border px-2 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           isError
@@ -542,7 +542,7 @@ export default function LatexPage() {
     LATEX_ENGINES.find((entry) => entry.id === engine) ?? LATEX_ENGINES[0];
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-7xl overflow-x-clip px-4 py-8 sm:px-6">
       {!hydrated ? (
         <PageSkeleton />
       ) : (
@@ -581,20 +581,20 @@ export default function LatexPage() {
         {/* ------------------------------------------------------------------
             Editor column
         ------------------------------------------------------------------ */}
-        <Card className="overflow-hidden">
+        <Card className="min-w-0 overflow-hidden">
           <CardHeader className="space-y-3 pb-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <FileCode2 className="h-4 w-4 text-primary" />
                   main.tex
                 </CardTitle>
-                <CardDescription>
+                <CardDescription className="min-h-10">
                   {currentEngine.hint}
                 </CardDescription>
               </div>
               <div
-                className="flex items-center gap-1 rounded-xl border border-border/60 bg-muted/30 p-1"
+                className="flex shrink-0 items-center gap-1 rounded-xl border border-border/60 bg-muted/30 p-1"
                 role="group"
                 aria-label="TeX engine"
               >
@@ -602,7 +602,7 @@ export default function LatexPage() {
                   <button
                     key={entry.id}
                     type="button"
-                    title={entry.hint}
+                    data-tooltip={entry.hint}
                     aria-pressed={engine === entry.id}
                     onClick={() => setEngine(entry.id)}
                     className={cn(
@@ -615,57 +615,6 @@ export default function LatexPage() {
                     {entry.short}
                   </button>
                 ))}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/40 pt-3">
-              <div
-                className="flex items-center gap-1 rounded-xl border border-border/60 bg-muted/30 p-1"
-                role="group"
-                aria-label="Error handling"
-              >
-                <button
-                  type="button"
-                  aria-pressed={!stopOnError}
-                  onClick={() => setStopOnError(false)}
-                  title="Keep compiling after an error and produce a PDF whenever possible (Overleaf's default)."
-                  className={cn(
-                    "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    !stopOnError
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  Try despite errors
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={stopOnError}
-                  onClick={() => setStopOnError(true)}
-                  title="Halt at the first error for cleaner debugging."
-                  className={cn(
-                    "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    stopOnError
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  Stop on first error
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor="auto-compile"
-                  className="text-xs text-muted-foreground"
-                >
-                  Auto-compile
-                </label>
-                <Switch
-                  id="auto-compile"
-                  checked={autoCompile}
-                  onCheckedChange={setAutoCompile}
-                />
               </div>
             </div>
           </CardHeader>
@@ -681,7 +630,7 @@ export default function LatexPage() {
             </div>
           </div>
 
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <CardContent className="space-y-3 p-4">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
               <span className="inline-flex items-center gap-1">
                 <Keyboard className="h-3.5 w-3.5" />
@@ -695,6 +644,16 @@ export default function LatexPage() {
                 to compile
               </span>
               <span>
+                <kbd className="rounded border border-border/60 bg-muted px-1 font-mono">
+                  Ctrl
+                </kbd>
+                +
+                <kbd className="rounded border border-border/60 bg-muted px-1 font-mono">
+                  F
+                </kbd>{" "}
+                to search or replace
+              </span>
+              <span>
                 {autoCompile
                   ? "Auto-compile builds 3s after you stop typing (after the first build)."
                   : "Auto-compile is off."}
@@ -702,31 +661,136 @@ export default function LatexPage() {
               <span>Snippets without \documentclass are wrapped automatically.</span>
             </div>
 
-            <Button
-              variant="glow"
-              onClick={() => void compile(true)}
-              disabled={!hydrated || compiling}
-              className="min-w-36"
-            >
-              {compiling ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Compiling…
-                </>
-              ) : (
-                <>
-                  <Play className="h-4 w-4" />
-                  Compile
-                </>
-              )}
-            </Button>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="auto-compile"
+                  className="text-xs text-muted-foreground"
+                >
+                  Auto-compile
+                </label>
+                <Switch
+                  id="auto-compile"
+                  checked={autoCompile}
+                  onCheckedChange={setAutoCompile}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <div
+                  className="flex items-center gap-1 rounded-xl border border-border/60 bg-muted/30 p-1"
+                  role="group"
+                  aria-label="Error handling"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={!stopOnError}
+                    onClick={() => setStopOnError(false)}
+                    data-tooltip="Keep compiling after an error and produce a PDF whenever possible (Overleaf's default)."
+                    className={cn(
+                      "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      !stopOnError
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Try despite errors
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={stopOnError}
+                    onClick={() => setStopOnError(true)}
+                    data-tooltip="Halt at the first error for cleaner debugging."
+                    className={cn(
+                      "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      stopOnError
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Stop on first error
+                  </button>
+                </div>
+
+                <Button
+                  variant="glow"
+                  onClick={() => void compile(true)}
+                  disabled={!hydrated || compiling}
+                  className="min-w-36"
+                >
+                  {compiling ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Compiling…
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-4 w-4" />
+                      Compile
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
           </CardContent>
         </Card>
 
         {/* ------------------------------------------------------------------
             Output column
         ------------------------------------------------------------------ */}
-        <div ref={previewRef} className="space-y-5 scroll-mt-24">
+        <div ref={previewRef} className="min-w-0 space-y-5 scroll-mt-24">
+          {/* Errors and warnings -------------------------------------------- */}
+          {result && (result.errors.length > 0 || result.warnings.length > 0) && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <AlertTriangle className="h-4 w-4 text-amber-500" />
+                  Diagnostics
+                </CardTitle>
+                <CardDescription>
+                  Click a line to jump to it in the editor.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {result.errors.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-destructive">
+                      Errors · {result.errors.length}
+                    </p>
+                    {result.errors.map((item, index) => (
+                      <DiagnosticRow
+                        key={`error-${index}`}
+                        item={item}
+                        onGoToLine={goToLine}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {result.warnings.length > 0 && (
+                  <details
+                    open={result.errors.length === 0}
+                    className="group space-y-1.5"
+                  >
+                    <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-semibold uppercase tracking-wide text-amber-600 marker:hidden dark:text-amber-400">
+                      <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                      Warnings · {result.warnings.length}
+                    </summary>
+                    <div className="space-y-1.5 pt-1.5">
+                      {result.warnings.map((item, index) => (
+                        <DiagnosticRow
+                          key={`warning-${index}`}
+                          item={item}
+                          onGoToLine={goToLine}
+                        />
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           <Card className="overflow-hidden">
             <CardHeader className="space-y-3 pb-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -760,8 +824,8 @@ export default function LatexPage() {
                           {" "}
                           ·{" "}
                           <span
-                            title="Your snippet had no \documentclass, so it was wrapped in a minimal article document."
-                            className="underline decoration-dotted underline-offset-2"
+                            data-tooltip="Your snippet had no \documentclass, so it was wrapped in a minimal article document."
+                            className="cursor-help underline decoration-dotted underline-offset-2"
                           >
                             snippet wrapped
                           </span>
@@ -773,39 +837,52 @@ export default function LatexPage() {
                   )}
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    onClick={downloadPdf}
-                    disabled={!pdfUrl}
-                    title="Download the compiled PDF"
+                  <span
+                    className="inline-flex"
+                    data-tooltip="Download the compiled PDF"
                   >
-                    <Download className="h-4 w-4" />
-                    PDF
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="outline"
-                    className="h-9 w-9"
-                    onClick={() =>
-                      pdfUrl && window.open(pdfUrl, "_blank", "noopener")
-                    }
-                    disabled={!pdfUrl}
-                    title="Open the PDF in a new tab"
-                    aria-label="Open the PDF in a new tab"
+                    <Button
+                      size="sm"
+                      onClick={downloadPdf}
+                      disabled={!pdfUrl}
+                      aria-label="Download the compiled PDF"
+                    >
+                      <Download className="h-4 w-4" />
+                      PDF
+                    </Button>
+                  </span>
+                  <span
+                    className="inline-flex"
+                    data-tooltip="Open the PDF in a new tab"
                   >
-                    <ExternalLink className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="outline"
-                    className="h-9 w-9"
-                    onClick={downloadLog}
-                    disabled={!result?.log}
-                    title="Download the raw compiler log"
-                    aria-label="Download the raw compiler log"
+                    <Button
+                      size="icon"
+                      variant="outline"
+                      className="h-9 w-9"
+                      onClick={() =>
+                        pdfUrl && window.open(pdfUrl, "_blank", "noopener")
+                      }
+                      disabled={!pdfUrl}
+                      aria-label="Open the PDF in a new tab"
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                    </Button>
+                  </span>
+                  <span
+                    className="inline-flex"
+                    data-tooltip="Download the raw compiler log"
                   >
-                    <Terminal className="h-4 w-4" />
-                  </Button>
+                    <Button
+                      size="icon"
+                      variant="outline"
+                      className="h-9 w-9"
+                      onClick={downloadLog}
+                      disabled={!result?.log}
+                      aria-label="Download the raw compiler log"
+                    >
+                      <Terminal className="h-4 w-4" />
+                    </Button>
+                  </span>
                 </div>
               </div>
             </CardHeader>
@@ -891,58 +968,6 @@ export default function LatexPage() {
             </Card>
           )}
 
-          {/* Errors and warnings -------------------------------------------- */}
-          {result && (result.errors.length > 0 || result.warnings.length > 0) && (
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <AlertTriangle className="h-4 w-4 text-amber-500" />
-                  Diagnostics
-                </CardTitle>
-                <CardDescription>
-                  Click a line to jump to it in the editor.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {result.errors.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-destructive">
-                      Errors · {result.errors.length}
-                    </p>
-                    {result.errors.map((item, index) => (
-                      <DiagnosticRow
-                        key={`error-${index}`}
-                        item={item}
-                        onGoToLine={goToLine}
-                      />
-                    ))}
-                  </div>
-                )}
-
-                {result.warnings.length > 0 && (
-                  <details
-                    open={result.errors.length === 0}
-                    className="group space-y-1.5"
-                  >
-                    <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-semibold uppercase tracking-wide text-amber-600 marker:hidden dark:text-amber-400">
-                      <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-                      Warnings · {result.warnings.length}
-                    </summary>
-                    <div className="space-y-1.5 pt-1.5">
-                      {result.warnings.map((item, index) => (
-                        <DiagnosticRow
-                          key={`warning-${index}`}
-                          item={item}
-                          onGoToLine={goToLine}
-                        />
-                      ))}
-                    </div>
-                  </details>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
           {/* Raw log -------------------------------------------------------- */}
           {result?.log && (
             <Card>
@@ -972,7 +997,7 @@ export default function LatexPage() {
                       <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
                     </span>
                   </summary>
-                  <pre className="max-h-80 overflow-auto border-t border-border/50 bg-muted/20 p-4 font-mono text-[11px] leading-relaxed">
+                  <pre className="max-h-80 w-full max-w-full overflow-auto border-t border-border/50 bg-muted/20 p-4 font-mono text-[11px] leading-relaxed">
                     {result.log}
                   </pre>
                 </details>

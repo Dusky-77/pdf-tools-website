@@ -17,6 +17,7 @@ import { basicSetup } from "codemirror";
 import { StreamLanguage } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { oneDark } from "@codemirror/theme-one-dark";
+import { openSearchPanel, search } from "@codemirror/search";
 
 export type LatexEditorHandle = {
   goToLine: (line: number) => void;
@@ -71,6 +72,9 @@ const editorTheme = EditorView.theme(
         "var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace",
       lineHeight: "1.65",
       overflow: "auto",
+      // Keep wheel/touch scrolling inside the editor: without this, scrolling
+      // past the last line chains to the page behind it.
+      overscrollBehavior: "contain",
     },
     ".cm-content": {
       padding: "14px 0 28px",
@@ -110,8 +114,59 @@ const editorTheme = EditorView.theme(
       backgroundColor: "#0f172a",
       color: "#e2e8f0",
     },
-    ".cm-panels input, .cm-panels button": {
-      color: "#0f172a",
+    ".cm-panel.cm-search": {
+      padding: "7px 10px",
+      fontSize: "12px",
+      borderBottom: "1px solid rgba(148, 163, 184, 0.18)",
+      display: "flex",
+      flexWrap: "wrap",
+      alignItems: "center",
+      gap: "6px",
+    },
+    ".cm-panel.cm-search label": {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "4px",
+      color: "#94a3b8",
+      fontSize: "11px",
+      whiteSpace: "nowrap",
+    },
+    ".cm-panel.cm-search br": {
+      display: "none",
+    },
+    ".cm-panel.cm-search .cm-textfield": {
+      backgroundColor: "#1e293b",
+      color: "#e2e8f0",
+      border: "1px solid rgba(148, 163, 184, 0.3)",
+      borderRadius: "6px",
+      padding: "3px 7px",
+      fontSize: "12px",
+      outline: "none",
+    },
+    ".cm-panel.cm-search .cm-textfield:focus": {
+      borderColor: "#38bdf8",
+      boxShadow: "0 0 0 2px rgba(56, 189, 248, 0.18)",
+    },
+    ".cm-panel.cm-search .cm-button": {
+      backgroundImage: "none",
+      backgroundColor: "rgba(148, 163, 184, 0.14)",
+      color: "#e2e8f0",
+      border: "1px solid rgba(148, 163, 184, 0.28)",
+      borderRadius: "6px",
+      padding: "3px 8px",
+      fontSize: "11px",
+      cursor: "pointer",
+    },
+    ".cm-panel.cm-search .cm-button:hover": {
+      backgroundColor: "rgba(148, 163, 184, 0.24)",
+    },
+    ".cm-panel.cm-search [name=close]": {
+      color: "#94a3b8",
+      fontSize: "16px",
+      padding: "0 4px",
+    },
+    ".cm-panel.cm-search [name=close]:hover": {
+      color: "#e2e8f0",
     },
     ".cm-tooltip": {
       backgroundColor: "#0f172a",
@@ -152,12 +207,18 @@ export function LatexEditor({ value, onChange, onCompile, apiRef }: Props) {
         doc: value,
         extensions: [
           basicSetup,
+          search({ top: true }),
           StreamLanguage.define(stex),
           oneDark,
           editorTheme,
           errorLineField,
           EditorView.lineWrapping,
           keymap.of([
+            {
+              key: "Mod-f",
+              preventDefault: true,
+              run: openSearchPanel,
+            },
             {
               key: "Mod-s",
               preventDefault: true,

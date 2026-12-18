@@ -1,11 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
-import { ChevronLeft, ChevronRight, FileWarning, Loader2 } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  FileWarning,
+  Loader2,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getPdfjs } from "@/lib/pdf-preview";
 import { cn } from "@/lib/utils";
+
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 3;
 
 /**
  * In-page PDF viewer backed by pdf.js. Unlike an <iframe> pointing at the
@@ -34,6 +44,35 @@ export function PdfCanvasPreview({
   const [rendering, setRendering] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [hostWidth, setHostWidth] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(1);
+
+  const applyZoom = useCallback((next: number) => {
+    const clamped = Math.min(
+      MAX_ZOOM,
+      Math.max(MIN_ZOOM, Math.round(next * 100) / 100)
+    );
+    if (clamped === zoomRef.current) return;
+    zoomRef.current = clamped;
+    setZoom(clamped);
+    setRendering(true);
+  }, []);
+
+  // Ctrl/Cmd + wheel (and trackpad pinch, which Chrome reports as ctrl+wheel)
+  // zooms the preview instead of the browser page. The listener must be
+  // non-passive so preventDefault actually stops the page zoom.
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const step = event.deltaY < 0 ? 0.1 : -0.1;
+      applyZoom(zoomRef.current + step);
+    };
+    host.addEventListener("wheel", onWheel, { passive: false });
+    return () => host.removeEventListener("wheel", onWheel);
+  }, [applyZoom]);
 
   // Load the document once.
   useEffect(() => {
@@ -106,9 +145,10 @@ export function PdfCanvasPreview({
     if (!doc || hostWidth === 0) return;
     let cancelled = false;
     const pageNumber = Math.max(1, Math.min(page, numPages || 1));
-    const cssWidth = Math.min(Math.max(hostWidth - 24, 240), 860);
+    const baseWidth = Math.min(Math.max(hostWidth - 24, 240), 860);
+    const displayWidth = Math.round(baseWidth * zoom);
     const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2);
-    const targetWidth = Math.min(1500, Math.round(cssWidth * dpr));
+    const targetWidth = Math.min(3000, Math.round(displayWidth * dpr));
 
     (async () => {
       try {
@@ -158,9 +198,10 @@ export function PdfCanvasPreview({
       }
       renderTaskRef.current = null;
     };
-  }, [doc, page, numPages, hostWidth]);
+  }, [doc, page, numPages, hostWidth, zoom]);
 
-  const displayWidth = Math.min(Math.max(hostWidth - 24, 240), 860);
+  const baseWidth = Math.min(Math.max(hostWidth - 24, 240), 860);
+  const displayWidth = Math.round(baseWidth * zoom);
   const goTo = (next: number) => {
     const clamped = Math.max(1, Math.min(next, numPages || 1));
     if (clamped === page) return;
@@ -177,7 +218,7 @@ export function PdfCanvasPreview({
         className
       )}
     >
-      <div className="relative flex-1 overflow-auto p-3">
+      <div className="relative flex-1 overflow-auto overscroll-contain p-3">
         {error ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
             <FileWarning className="h-6 w-6 text-amber-500" />
@@ -211,33 +252,75 @@ export function PdfCanvasPreview({
         )}
       </div>
 
-      {numPages > 1 && !error && (
-        <div className="flex items-center justify-center gap-3 border-t border-border/50 bg-background/85 px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 bg-background/85 px-2 py-1.5">
+        <div className="flex items-center gap-1">
           <Button
             size="sm"
             variant="outline"
             className="h-7 px-2"
-            onClick={() => goTo(page - 1)}
-            disabled={page <= 1 || rendering}
-            aria-label="Previous page"
+            onClick={() => applyZoom(zoom - 0.1)}
+            disabled={zoom <= MIN_ZOOM}
+            aria-label="Zoom out"
+            data-tooltip="Zoom out (Ctrl + scroll down)"
           >
-            <ChevronLeft className="h-3.5 w-3.5" />
+            <ZoomOut className="h-3.5 w-3.5" />
           </Button>
-          <span className="text-xs tabular-nums text-muted-foreground">
-            Page {page} of {numPages}
-          </span>
+          <button
+            type="button"
+            onClick={() => applyZoom(1)}
+            data-tooltip="Reset zoom to fit"
+            aria-label="Reset zoom"
+            className="min-w-11 rounded-md px-1 text-xs font-medium tabular-nums text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
           <Button
             size="sm"
             variant="outline"
             className="h-7 px-2"
-            onClick={() => goTo(page + 1)}
-            disabled={page >= numPages || rendering}
-            aria-label="Next page"
+            onClick={() => applyZoom(zoom + 0.1)}
+            disabled={zoom >= MAX_ZOOM}
+            aria-label="Zoom in"
+            data-tooltip="Zoom in (Ctrl + scroll up)"
           >
-            <ChevronRight className="h-3.5 w-3.5" />
+            <ZoomIn className="h-3.5 w-3.5" />
           </Button>
         </div>
-      )}
+
+        {numPages > 1 && !error ? (
+          <div className="flex items-center gap-3">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2"
+              onClick={() => goTo(page - 1)}
+              disabled={page <= 1 || rendering}
+              aria-label="Previous page"
+              data-tooltip="Previous page"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </Button>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              Page {page} of {numPages}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2"
+              onClick={() => goTo(page + 1)}
+              disabled={page >= numPages || rendering}
+              aria-label="Next page"
+              data-tooltip="Next page"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        ) : (
+          <span className="pr-1 text-[11px] text-muted-foreground">
+            Ctrl + scroll to zoom
+          </span>
+        )}
+      </div>
     </div>
   );
 }

@@ -60,8 +60,10 @@ export function Nav() {
                   key={link.href}
                   href={link.href}
                   aria-current={active ? "page" : undefined}
+                  aria-label={link.label}
+                  data-tooltip={link.label}
                   className={cn(
-                    "relative flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "relative flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:px-3",
                     active
                       ? "text-primary"
                       : "text-muted-foreground hover:text-foreground"
@@ -75,7 +77,9 @@ export function Nav() {
                     />
                   )}
                   <Icon className="relative h-4 w-4" />
-                  <span className="relative whitespace-nowrap">{link.label}</span>
+                  <span className="relative hidden whitespace-nowrap xl:inline">
+                    {link.label}
+                  </span>
                 </Link>
               );
             })}
