@@ -72,6 +72,7 @@ import {
   type PastPaperFile,
   type PastPaperLogFile,
 } from "@/lib/past-papers-runner";
+import { createDoneChime, type DoneChime } from "@/lib/past-papers-chime";
 
 // ---------------------------------------------------------------------------
 // Types & small helpers
@@ -310,6 +311,7 @@ export default function PastPapersPage() {
   const [zipProgress, setZipProgress] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
+  const chimeRef = useRef<DoneChime | null>(null);
   const logIdRef = useRef(0);
   const logPanelRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
@@ -374,15 +376,36 @@ export default function PastPapersPage() {
   // abort tells the server to kill the fetch and delete its temp folder now.
   // ---------------------------------------------------------------------
   useEffect(() => {
+    // Coming back to the tab (or focusing its window) silences the rest of a
+    // "finished" chime alert.
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") chimeRef.current?.stop();
+    };
+    const onFocus = () => chimeRef.current?.stop();
     const onPageHide = () => {
+      chimeRef.current?.stop();
       abortRef.current?.abort();
     };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
     window.addEventListener("pagehide", onPageHide);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("pagehide", onPageHide);
+      chimeRef.current?.dispose();
+      chimeRef.current = null;
       abortRef.current?.abort();
     };
   }, []);
+
+  // Only chime when the tab is in the background — if the user is already
+  // looking at the page there is nothing to alert them about.
+  const alertRunFinished = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      chimeRef.current?.start();
+    }
+  };
 
   // Keep the log pinned to the newest line, but never fight the user if they
   // scrolled up to read something.
@@ -503,7 +526,12 @@ export default function PastPapersPage() {
   };
 
   const startRun = async () => {
-    if (!canStart) return;
+    if (!canStart || abortRef.current) return;
+    // Unlock audio inside the click gesture so the finished alert can play even
+    // after this tab has been hidden for a while.
+    chimeRef.current ??= createDoneChime();
+    chimeRef.current.stop();
+    chimeRef.current.arm();
     const planned = planPastPaperJobs(options);
     if (planned.length === 0) return;
     const snapshot: PastPaperOptions = {
@@ -644,6 +672,7 @@ export default function PastPapersPage() {
       setRunState("cancelled");
       appendLog("-- Stopped. Files already received stay available below.");
       abortRef.current = null;
+      alertRunFinished();
       return;
     }
 
@@ -651,6 +680,7 @@ export default function PastPapersPage() {
       setRunError(stopReason);
       setRunState("error");
       abortRef.current = null;
+      alertRunFinished();
       return;
     }
 
@@ -679,6 +709,7 @@ export default function PastPapersPage() {
           setRunState("cancelled");
           appendLog("-- Stopped while merging yearlies. Raw PDFs are still available.");
           abortRef.current = null;
+          alertRunFinished();
           return;
         }
         appendLog(
@@ -689,6 +720,7 @@ export default function PastPapersPage() {
         );
         setRunState("error");
         abortRef.current = null;
+        alertRunFinished();
         return;
       } finally {
         setMergeLabel(null);
@@ -697,6 +729,7 @@ export default function PastPapersPage() {
 
     setRunState("done");
     abortRef.current = null;
+    alertRunFinished();
   };
 
   const stopRun = () => {
@@ -1833,6 +1866,19 @@ export default function PastPapersPage() {
                     run the original fetcher locally instead. Hobby blocks overage
                     rather than billing it, so the site would simply refuse new
                     requests for a while.
+                  </p>
+                </div>
+                <div className="flex items-start gap-2.5">
+                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+                  <p>
+                    <span className="font-medium text-foreground">
+                      Chime when a background tab finishes.
+                    </span>{" "}
+                    If you switch tabs while a batch runs, a gentle chime plays
+                    three times — at 0, 5 and 10 seconds once everything is
+                    done. Coming back to the tab stops the remaining chimes.
+                    Switch tabs rather than closing the tab: closing it cancels
+                    the batch and discards the files.
                   </p>
                 </div>
                 <div className="flex items-start gap-2.5">

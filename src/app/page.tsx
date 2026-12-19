@@ -39,7 +39,7 @@ const tools: {
     href: "/merge",
     icon: Merge,
     title: "Merge PDFs",
-    desc: "Upload several PDFs, then drag pages between each other — or type the order — to build one combined PDF.",
+    desc: "Upload several PDFs and sort page-by-page (drag individual pages) or file-by-file — or type the order — to build one combined PDF.",
     cta: "Open merger",
     badge: "New",
   },

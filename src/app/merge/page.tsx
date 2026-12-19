@@ -15,7 +15,12 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import {
+  motion,
+  AnimatePresence,
+  Reorder,
+  useDragControls,
+} from "framer-motion";
 import {
   Upload,
   Files,
@@ -30,6 +35,8 @@ import {
   ListOrdered,
   RotateCcw,
   Merge,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PDFDocument } from "pdf-lib";
@@ -53,7 +60,6 @@ import {
   type OrderItem,
   allItemsForSource,
   baseName,
-  pageIndexOf,
   parseOrderText,
   parsePageId,
   sameOrder,
@@ -118,6 +124,14 @@ type MergeResult = {
   size: number;
   pages: number;
 };
+
+/**
+ * `pages` — the original workspace: every source page is a card and can be
+ * dragged anywhere across files. `files` — whole files are the unit: order
+ * the files and every page of each is kept together (far fewer cards, so a
+ * pile of past-paper PDFs stays fast to arrange).
+ */
+type MergeMode = "pages" | "files";
 
 /**
  * Subscribe to a page thumbnail. When `targetRef` points at a DOM node the
@@ -332,9 +346,306 @@ function computeInsertPos(
   return restCount;
 }
 
+/** One selectable merge mode, shown as a card before any files are loaded. */
+function ModeOptionCard({
+  mode,
+  selected,
+  onSelect,
+  disabled,
+}: {
+  mode: MergeMode;
+  selected: boolean;
+  onSelect: (mode: MergeMode) => void;
+  disabled?: boolean;
+}) {
+  const isPages = mode === "pages";
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      data-tooltip={
+        isPages
+          ? "Full control: every page becomes its own card, so you can mix pages from different files, drop pages, or type an exact order."
+          : "Arrange whole files only — each file contributes all of its pages. Much quicker when merging a big batch of papers."
+      }
+      disabled={disabled}
+      onClick={() => onSelect(mode)}
+      className={cn(
+        "group flex items-start gap-3.5 rounded-2xl border p-4 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.985]",
+        selected
+          ? "border-primary/55 bg-primary/10 shadow-sm"
+          : "border-border/60 bg-card/40 hover:border-primary/35 hover:bg-muted/30",
+        disabled && "cursor-not-allowed opacity-60"
+      )}
+    >
+      <span
+        className={cn(
+          "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors",
+          selected
+            ? "bg-primary/15 text-primary"
+            : "bg-muted/50 text-muted-foreground group-hover:text-foreground"
+        )}
+      >
+        {isPages ? (
+          <ListOrdered className="h-5 w-5" />
+        ) : (
+          <Files className="h-5 w-5" />
+        )}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5 text-sm font-semibold">
+          {isPages ? "Page-wise sort" : "File-wise sort"}
+          {selected && <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />}
+        </span>
+        <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+          {isPages
+            ? "Every page is a card. Drag any page anywhere, remove pages, or type the order."
+            : "Reorder whole files. Each file keeps all of its pages — best for large batches."}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/** Mode cards shown on the empty screen, before files are uploaded. */
+function ModePicker({
+  mode,
+  onSelect,
+  disabled,
+}: {
+  mode: MergeMode;
+  onSelect: (mode: MergeMode) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="mb-6 space-y-2">
+      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+        How do you want to sort?
+      </p>
+      <div
+        className="grid gap-3 sm:grid-cols-2"
+        role="group"
+        aria-label="Merge mode"
+      >
+        <ModeOptionCard
+          mode="pages"
+          selected={mode === "pages"}
+          onSelect={onSelect}
+          disabled={disabled}
+        />
+        <ModeOptionCard
+          mode="files"
+          selected={mode === "files"}
+          onSelect={onSelect}
+          disabled={disabled}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Compact mode switcher shown once files are loaded. */
+function ModeToggle({
+  mode,
+  onSelect,
+  disabled,
+}: {
+  mode: MergeMode;
+  onSelect: (mode: MergeMode) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div
+      className="inline-flex items-center rounded-xl border border-border/60 bg-muted/20 p-0.5"
+      role="group"
+      aria-label="Merge mode"
+    >
+      {(
+        [
+          {
+            id: "pages" as const,
+            label: "Pages",
+            icon: <ListOrdered className="h-3.5 w-3.5" />,
+            tip: "Page-wise: every page is a card you can put anywhere.",
+          },
+          {
+            id: "files" as const,
+            label: "Files",
+            icon: <Files className="h-3.5 w-3.5" />,
+            tip: "File-wise: reorder whole files, keeping each file's pages together.",
+          },
+        ]
+      ).map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          aria-pressed={mode === option.id}
+          data-tooltip={option.tip}
+          disabled={disabled}
+          onClick={() => onSelect(option.id)}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60",
+            mode === option.id
+              ? "bg-background text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          {option.icon}
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A whole-file row used in file-wise mode. The grip handle starts a
+ * framer-motion `Reorder` drag (touch and mouse); the arrow buttons cover
+ * keyboard/one-handed use. `layoutScroll` on the group keeps reordering
+ * smooth inside the page's scroll container.
+ */
+const FileRow = memo(function FileRow({
+  source,
+  index,
+  total,
+  queue,
+  disabled,
+  onRemove,
+  onMove,
+}: {
+  source: Source;
+  index: number;
+  total: number;
+  queue: ThumbnailQueue | undefined;
+  disabled: boolean;
+  onRemove: (sourceId: string) => void;
+  onMove: (sourceId: string, delta: number) => void;
+}) {
+  const controls = useDragControls();
+  const thumbRef = useRef<HTMLDivElement>(null);
+  const thumb = usePageThumb(queue, 0, thumbRef);
+  const color = SOURCE_COLORS[source.colorIndex % SOURCE_COLORS.length];
+
+  return (
+    <Reorder.Item
+      value={source.id}
+      dragListener={false}
+      dragControls={controls}
+      data-file-id={source.id}
+      whileDrag={{
+        scale: 1.015,
+        zIndex: 30,
+        boxShadow: "0 18px 40px -12px rgb(var(--primary) / 0.4)",
+      }}
+      transition={{ layout: { duration: 0.22, ease: [0.22, 1, 0.36, 1] } }}
+      className={cn(
+        "group relative flex items-center gap-2 rounded-2xl border border-border/60 bg-card/80 p-2.5 shadow-sm transition-colors hover:border-primary/35 sm:gap-3 sm:p-3",
+        disabled && "opacity-70"
+      )}
+    >
+      <button
+        type="button"
+        data-drag-handle
+        aria-label={`Reorder ${source.name}`}
+        data-tooltip="Drag to move this file up or down"
+        disabled={disabled}
+        onPointerDown={(e) => {
+          if (!disabled) controls.start(e);
+        }}
+        className="flex h-8 w-8 shrink-0 touch-none cursor-grab items-center justify-center rounded-lg border border-border/60 bg-background/70 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <GripVertical className="h-4 w-4" />
+      </button>
+
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+        <span
+          className={cn(
+            "flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md px-1 text-[10px] font-bold text-white shadow-sm",
+            color.badge
+          )}
+          aria-hidden="true"
+        >
+          {index + 1}
+        </span>
+
+        <div
+          ref={thumbRef}
+          className="hidden h-20 w-16 shrink-0 overflow-hidden rounded-lg border border-border/50 bg-white dark:bg-zinc-900 sm:block"
+          aria-hidden="true"
+        >
+          {thumb ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={thumb}
+              alt=""
+              decoding="async"
+              className="h-full w-full object-contain object-top"
+              draggable={false}
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground/50">
+              …
+            </div>
+          )}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium" title={source.name}>
+            {source.name}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {source.totalPages} page{source.totalPages !== 1 ? "s" : ""} ·{" "}
+            {formatBytes(source.size)}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-0.5">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 text-muted-foreground hover:text-foreground"
+          onClick={() => onMove(source.id, -1)}
+          disabled={disabled || index === 0}
+          title="Move up"
+          aria-label={`Move ${source.name} up`}
+        >
+          <ArrowUp className="h-4 w-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 text-muted-foreground hover:text-foreground"
+          onClick={() => onMove(source.id, 1)}
+          disabled={disabled || index >= total - 1}
+          title="Move down"
+          aria-label={`Move ${source.name} down`}
+        >
+          <ArrowDown className="h-4 w-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 text-muted-foreground hover:text-destructive"
+          onClick={() => onRemove(source.id)}
+          disabled={disabled}
+          title="Remove this file from the merge"
+          aria-label={`Remove ${source.name}`}
+        >
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      </div>
+    </Reorder.Item>
+  );
+});
+
 export default function MergePage() {
+  const [mode, setMode] = useState<MergeMode>("pages");
   const [sources, setSources] = useState<Source[]>([]);
   const [order, setOrder] = useState<OrderItem[]>([]);
+  // File-wise order (source ids). Only meaningful in "files" mode; rebuilt
+  // from the page order whenever the user switches into file-wise mode.
+  const [fileOrder, setFileOrder] = useState<string[]>([]);
   // The text panel shows the serialised order until the user types; then
   // `draftText` holds their edits until they apply or revert them.
   const [draftText, setDraftText] = useState("");
@@ -402,8 +713,30 @@ export default function MergePage() {
     return ids.size;
   }, [order]);
 
-  const defaultOutputName = sources[0]
-    ? `${baseName(sources[0].name) || "merged"}_merged`
+  const fileOrderSources = useMemo(() => {
+    const list: Source[] = [];
+    for (const id of fileOrder) {
+      const s = sourceById.get(id);
+      if (s) list.push(s);
+    }
+    return list;
+  }, [fileOrder, sourceById]);
+
+  const fileModeTotalPages = useMemo(
+    () => fileOrderSources.reduce((sum, s) => sum + s.totalPages, 0),
+    [fileOrderSources]
+  );
+
+  // Everything downstream (counts, merge button, output card) can read these
+  // without caring which mode is active.
+  const outputPageCount = mode === "files" ? fileModeTotalPages : order.length;
+  const outputSourceCount =
+    mode === "files" ? fileOrderSources.length : usedSourceCount;
+
+  const firstOutputSource =
+    mode === "files" ? fileOrderSources[0] : sources[0];
+  const defaultOutputName = firstOutputSource
+    ? `${baseName(firstOutputSource.name) || "merged"}_merged`
     : "merged";
 
   const derivedText = useMemo(
@@ -491,6 +824,9 @@ export default function MergePage() {
             return [...prev, src];
           });
           setOrder((prev) => [...prev, ...allItemsForSource(id, totalPages)]);
+          setFileOrder((prev) =>
+            prev.includes(id) ? prev : [...prev, id]
+          );
           setResult(null);
           setTextDirty(false);
           added += 1;
@@ -546,6 +882,7 @@ export default function MergePage() {
     });
     setSources((prev) => prev.filter((s) => s.id !== sourceId));
     setOrder((prev) => prev.filter((it) => sourceIdOf(it.pageId) !== sourceId));
+    setFileOrder((prev) => prev.filter((id) => id !== sourceId));
     setResult(null);
     setTextDirty(false);
   };
@@ -556,6 +893,7 @@ export default function MergePage() {
     setQueues(new Map());
     setSources([]);
     setOrder([]);
+    setFileOrder([]);
     setResult(null);
     setTextDirty(false);
     setDraftText("");
@@ -579,6 +917,83 @@ export default function MergePage() {
     setResult(null);
     setTextDirty(false);
     toast.message("Order reset to the original file sequence");
+  };
+
+  /**
+   * Switch merge mode. The two modes share the loaded files, so conversion is
+   * lossless in the file direction: file-wise keeps every page of every file.
+   * Going page -> file only loses page-level rearrangements, which are not
+   * representable as whole-file order, so say so.
+   */
+  const changeMode = useCallback(
+    (next: MergeMode) => {
+      if (next === mode || isProcessing || loadingFiles) return;
+      setResult(null);
+      setTextDirty(false);
+
+      if (next === "files") {
+        const seen = new Set<string>();
+        const ids: string[] = [];
+        // File order follows the first page of each file in the merged order.
+        for (const it of order) {
+          const sid = sourceIdOf(it.pageId);
+          if (!seen.has(sid) && sourceById.has(sid)) {
+            seen.add(sid);
+            ids.push(sid);
+          }
+        }
+        // Files whose pages were all removed still merge in file-wise mode.
+        for (const s of sources) {
+          if (!seen.has(s.id)) ids.push(s.id);
+        }
+        setFileOrder(ids);
+
+        const original = sources.flatMap((s) =>
+          allItemsForSource(s.id, s.totalPages)
+        );
+        if (!sameOrder(order, original)) {
+          toast.message(
+            "File-wise mode uses whole files — page-level edits are ignored."
+          );
+        }
+      } else {
+        const nextOrder = fileOrder.flatMap((id) => {
+          const s = sourceById.get(id);
+          return s ? allItemsForSource(s.id, s.totalPages) : [];
+        });
+        setOrder(nextOrder);
+        if (sources.length > 0) {
+          toast.message("Page-wise mode — each file expanded into its pages.");
+        }
+      }
+
+      setMode(next);
+    },
+    [mode, order, sources, sourceById, fileOrder, isProcessing, loadingFiles]
+  );
+
+  const moveFile = useCallback(
+    (sourceId: string, delta: number) => {
+      if (isProcessing) return;
+      setFileOrder((prev) => {
+        const idx = prev.indexOf(sourceId);
+        const next = idx + delta;
+        if (idx < 0 || next < 0 || next >= prev.length) return prev;
+        const copy = [...prev];
+        const [id] = copy.splice(idx, 1);
+        copy.splice(next, 0, id);
+        return copy;
+      });
+      setResult(null);
+    },
+    [isProcessing]
+  );
+
+  const resetFileOrder = () => {
+    if (isProcessing || sources.length === 0) return;
+    setFileOrder(sources.map((s) => s.id));
+    setResult(null);
+    toast.message("File order reset to the order you added them");
   };
 
   // ---------------------------------------------------------------------
@@ -791,14 +1206,27 @@ export default function MergePage() {
   // ---------------------------------------------------------------------
 
   const runMerge = async () => {
-    if (order.length === 0 || sources.length === 0) return;
+    // Normalise both modes to a page stream: file-wise expands every chosen
+    // file in order; page-wise keeps the user's per-page order as-is.
+    const items: { sourceId: string; pageIndex: number }[] =
+      mode === "files"
+        ? fileOrder.flatMap((id) => {
+            const s = sourceById.get(id);
+            if (!s) return [];
+            return Array.from({ length: s.totalPages }, (_, pageIndex) => ({
+              sourceId: id,
+              pageIndex,
+            }));
+          })
+        : order.map((it) => parsePageId(it.pageId));
+    if (items.length === 0 || sources.length === 0) return;
     setIsProcessing(true);
     setProgress(2);
     setResult(null);
     try {
       const out = await PDFDocument.create();
       const loaded = new Map<string, PDFDocument>();
-      const usedIds = new Set(order.map((it) => sourceIdOf(it.pageId)));
+      const usedIds = new Set(items.map((it) => it.sourceId));
       for (const s of sources) {
         if (!usedIds.has(s.id)) continue;
         loaded.set(
@@ -811,11 +1239,11 @@ export default function MergePage() {
 
       // Copy consecutive runs from the same source in one call.
       let i = 0;
-      while (i < order.length) {
-        const srcId = sourceIdOf(order[i].pageId);
+      while (i < items.length) {
+        const srcId = items[i].sourceId;
         const indices: number[] = [];
-        while (i < order.length && sourceIdOf(order[i].pageId) === srcId) {
-          indices.push(pageIndexOf(order[i].pageId));
+        while (i < items.length && items[i].sourceId === srcId) {
+          indices.push(items[i].pageIndex);
           i += 1;
         }
         const srcDoc = loaded.get(srcId);
@@ -824,7 +1252,7 @@ export default function MergePage() {
         // pages belong to `out`.
         const pages = await out.copyPages(srcDoc, indices);
         pages.forEach((p) => out.addPage(p));
-        setProgress(Math.min(99, Math.round((i / order.length) * 96) + 2));
+        setProgress(Math.min(99, Math.round((i / items.length) * 96) + 2));
       }
 
       const bytes = await out.save();
@@ -832,10 +1260,10 @@ export default function MergePage() {
         type: "application/pdf",
       });
       const name = `${safeFilename(outputName) || defaultOutputName}.pdf`;
-      setResult({ name, blob, size: blob.size, pages: order.length });
+      setResult({ name, blob, size: blob.size, pages: items.length });
       setProgress(100);
       toast.success(
-        `Merged ${order.length} page${order.length === 1 ? "" : "s"} into ${name}`
+        `Merged ${items.length} page${items.length === 1 ? "" : "s"} into ${name}`
       );
     } catch (e) {
       console.error(e);
@@ -940,9 +1368,10 @@ export default function MergePage() {
       >
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Merge workspace</h1>
-          <p className="mt-2 text-muted-foreground">
-            Upload PDFs, drag pages into the order you want — or type the order
-            — then download one combined PDF.
+          <p className="mt-2 max-w-2xl text-muted-foreground">
+            {mode === "pages"
+              ? "Upload PDFs, drag pages into the order you want — or type the order — then download one combined PDF."
+              : "Upload PDFs and arrange whole files. Every page of each file stays together — ideal for merging years of papers."}
           </p>
         </div>
         {sources.length > 0 && (
@@ -968,69 +1397,94 @@ export default function MergePage() {
       />
 
       {sources.length === 0 ? (
-        <motion.div
-          initial={{ opacity: 0, scale: 0.98 }}
-          animate={{ opacity: 1, scale: 1 }}
-          onClick={() => !loadingFiles && inputRef.current?.click()}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if ((e.key === "Enter" || e.key === " ") && !loadingFiles) {
-              e.preventDefault();
-              inputRef.current?.click();
-            }
-          }}
-          className={cn(
-            "relative flex cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed p-12 text-center transition-all duration-300 sm:p-16",
-            dragOver
-              ? "scale-[1.01] border-primary bg-primary/8 shadow-xl shadow-primary/15"
-              : "border-border/70 bg-card/40 hover:border-primary/40 hover:bg-card/60"
-          )}
-        >
-          <div
-            className={cn(
-              "mb-6 flex h-20 w-20 items-center justify-center rounded-2xl transition-all",
-              dragOver
-                ? "scale-110 bg-primary/20 text-primary"
-                : "bg-muted/60 text-muted-foreground"
-            )}
-          >
-            {loadingFiles ? (
-              <Loader2 className="h-9 w-9 animate-spin" />
-            ) : (
-              <Upload className="h-9 w-9" />
-            )}
-          </div>
-          <p className="text-lg font-medium">
-            {dragOver
-              ? "Drop to add these PDFs"
-              : loadingFiles
-                ? "Reading PDFs…"
-                : "Drag & drop PDF files here"}
-          </p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Select two or more files to combine — you can add more at any time
-          </p>
-          <Button
-            className="mt-4"
-            variant="outline"
-            onClick={(e) => {
-              e.stopPropagation();
-              inputRef.current?.click();
-            }}
+        <div>
+          <ModePicker
+            mode={mode}
+            onSelect={changeMode}
             disabled={loadingFiles}
+          />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            onClick={() => !loadingFiles && inputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if ((e.key === "Enter" || e.key === " ") && !loadingFiles) {
+                e.preventDefault();
+                inputRef.current?.click();
+              }
+            }}
+            className={cn(
+              "relative flex cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed p-12 text-center transition-all duration-300 sm:p-16",
+              dragOver
+                ? "scale-[1.01] border-primary bg-primary/8 shadow-xl shadow-primary/15"
+                : "border-border/70 bg-card/40 hover:border-primary/40 hover:bg-card/60"
+            )}
           >
-            <Files className="h-4 w-4" />
-            Browse PDFs
-          </Button>
-          <p className="mt-4 text-xs text-muted-foreground">
-            Everything stays in your browser · up to 200 MB per file
-          </p>
-        </motion.div>
+            <div
+              className={cn(
+                "mb-6 flex h-20 w-20 items-center justify-center rounded-2xl transition-all",
+                dragOver
+                  ? "scale-110 bg-primary/20 text-primary"
+                  : "bg-muted/60 text-muted-foreground"
+              )}
+            >
+              {loadingFiles ? (
+                <Loader2 className="h-9 w-9 animate-spin" />
+              ) : (
+                <Upload className="h-9 w-9" />
+              )}
+            </div>
+            <p className="text-lg font-medium">
+              {dragOver
+                ? "Drop to add these PDFs"
+                : loadingFiles
+                  ? "Reading PDFs…"
+                  : "Drag & drop PDF files here"}
+            </p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Select two or more files to combine — you can add more at any time
+            </p>
+            <Button
+              className="mt-4"
+              variant="outline"
+              onClick={(e) => {
+                e.stopPropagation();
+                inputRef.current?.click();
+              }}
+              disabled={loadingFiles}
+            >
+              <Files className="h-4 w-4" />
+              Browse PDFs
+            </Button>
+            <p className="mt-4 text-xs text-muted-foreground">
+              Everything stays in your browser · up to 200 MB per file
+            </p>
+          </motion.div>
+        </div>
       ) : (
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
           {/* Main column */}
           <div className="min-w-0 flex-1 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Merge by
+                </span>
+                <ModeToggle
+                  mode={mode}
+                  onSelect={changeMode}
+                  disabled={isProcessing || loadingFiles}
+                />
+              </div>
+              <p className="hidden text-xs text-muted-foreground sm:block">
+                {mode === "pages"
+                  ? "Every page is a card"
+                  : "Whole files, kept in order"}
+              </p>
+            </div>
+
             <Card>
               <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
                 <div className="flex items-center gap-4">
@@ -1044,8 +1498,8 @@ export default function MergePage() {
                   <div>
                     <p className="font-semibold">
                       {sources.length} PDF{sources.length !== 1 ? "s" : ""} ·{" "}
-                      {order.length} merged page
-                      {order.length !== 1 ? "s" : ""}
+                      {outputPageCount} merged page
+                      {outputPageCount !== 1 ? "s" : ""}
                     </p>
                     <p className="text-sm text-muted-foreground">
                       {loadingFiles
@@ -1100,31 +1554,32 @@ export default function MergePage() {
               )}
             </AnimatePresence>
 
-            <Card>
-              <CardHeader>
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <CardTitle className="text-lg">Merged page order</CardTitle>
-                    <CardDescription>
-                      Drag a page onto another to slip it in between. On touch
-                      screens, drag from the grip handle. With a page focused,
-                      arrow keys move it and Delete removes it.
-                    </CardDescription>
+            {mode === "pages" ? (
+              <Card>
+                <CardHeader>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <CardTitle className="text-lg">Merged page order</CardTitle>
+                      <CardDescription>
+                        Drag a page onto another to slip it in between. On touch
+                        screens, drag from the grip handle. With a page
+                        focused, arrow keys move it and Delete removes it.
+                      </CardDescription>
+                    </div>
+                    {sources.length > 0 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={resetOrder}
+                        disabled={isProcessing}
+                        title="Restore the original file order with every page included"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Reset order
+                      </Button>
+                    )}
                   </div>
-                  {sources.length > 0 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={resetOrder}
-                      disabled={isProcessing}
-                      title="Restore the original file order with every page included"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Reset order
-                    </Button>
-                  )}
-                </div>
-              </CardHeader>
+                </CardHeader>
               <CardContent>
                 {order.length === 0 ? (
                   <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border/70 px-6 py-12 text-center">
@@ -1173,17 +1628,92 @@ export default function MergePage() {
                   </div>
                 )}
               </CardContent>
-            </Card>
+              </Card>
+            ) : (
+              <Card>
+                <CardHeader>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 basis-full sm:basis-0">
+                      <CardTitle className="flex items-center gap-2 text-lg">
+                        <Files className="h-4 w-4 text-primary" />
+                        File order
+                      </CardTitle>
+                      <CardDescription>
+                        Drag the grip handle to move a file up or down — or
+                        use the arrow buttons. Each file brings all of its
+                        pages, in their original order. Use the Pages switch
+                        above to sort individual pages instead.
+                      </CardDescription>
+                    </div>
+                    {fileOrder.length > 0 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="shrink-0"
+                        onClick={resetFileOrder}
+                        disabled={isProcessing}
+                        title="Restore the order in which files were added"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Reset order
+                      </Button>
+                    )}
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  {fileOrder.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border/70 px-6 py-12 text-center">
+                      <p className="font-medium">No files to merge</p>
+                      <p className="mt-1 max-w-md text-sm text-muted-foreground">
+                        Add PDFs with the Add PDFs button above, or drag them
+                        onto this page.
+                      </p>
+                    </div>
+                  ) : (
+                    <Reorder.Group
+                      axis="y"
+                      values={fileOrder}
+                      onReorder={(next) => {
+                        if (isProcessing) return;
+                        setFileOrder(next);
+                        setResult(null);
+                      }}
+                      layoutScroll
+                      className="space-y-2.5"
+                    >
+                      {fileOrder.map((id, i) => {
+                        const s = sourceById.get(id);
+                        if (!s) return null;
+                        return (
+                          <FileRow
+                            key={id}
+                            source={s}
+                            index={i}
+                            total={fileOrder.length}
+                            queue={queues.get(id)}
+                            disabled={isProcessing}
+                            onRemove={removeSource}
+                            onMove={moveFile}
+                          />
+                        );
+                      })}
+                    </Reorder.Group>
+                  )}
+                </CardContent>
+              </Card>
+            )}
           </div>
 
           {/* Side panel */}
           <aside className="w-full shrink-0 space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:w-80 lg:overflow-y-auto lg:overscroll-contain lg:pr-1 xl:w-96">
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <ListOrdered className="h-4 w-4 text-primary" />
-                  Type the page order
-                </CardTitle>
+            {mode === "pages" && (
+              <>
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <ListOrdered className="h-4 w-4 text-primary" />
+                      Type the page order
+                    </CardTitle>
                 <CardDescription>
                   Write the pages in the order you want them, like{" "}
                   <code className="font-mono text-foreground">
@@ -1455,15 +1985,76 @@ export default function MergePage() {
                   );
                 })}
               </CardContent>
-            </Card>
+                </Card>
+              </>
+            )}
+
+            {mode === "files" && (
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <ListOrdered className="h-4 w-4 text-primary" />
+                    Merge summary
+                  </CardTitle>
+                  <CardDescription>
+                    {fileOrderSources.length} file
+                    {fileOrderSources.length !== 1 ? "s" : ""} ·{" "}
+                    {fileModeTotalPages} page
+                    {fileModeTotalPages !== 1 ? "s" : ""} in the order shown.
+                    Every page of each file is included.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="scroll-panel max-h-64 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
+                    {(() => {
+                      let next = 1;
+                      return fileOrderSources.map((s, i) => {
+                        const start = next;
+                        const end = start + s.totalPages - 1;
+                        next = end + 1;
+                        const color =
+                          SOURCE_COLORS[s.colorIndex % SOURCE_COLORS.length];
+                        return (
+                          <div
+                            key={s.id}
+                            className="flex items-center gap-2 rounded-xl border border-border/50 bg-muted/20 px-2.5 py-2"
+                          >
+                            <span
+                              className={cn(
+                                "flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-bold text-white",
+                                color.badge
+                              )}
+                            >
+                              {i + 1}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p
+                                className="truncate text-xs font-medium"
+                                title={s.name}
+                              >
+                                {s.name}
+                              </p>
+                              <p className="text-[10px] text-muted-foreground">
+                                page{end > start ? "s" : ""} {start}
+                                {end > start ? `–${end}` : ""} of the merged PDF
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
 
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">Output</CardTitle>
                 <CardDescription>
-                  {order.length} page{order.length !== 1 ? "s" : ""} from{" "}
-                  {usedSourceCount} file{usedSourceCount !== 1 ? "s" : ""} will
-                  be combined in the order shown.
+                  {outputPageCount} page{outputPageCount !== 1 ? "s" : ""} from{" "}
+                  {outputSourceCount} file{outputSourceCount !== 1 ? "s" : ""}{" "}
+                  will be combined in the order shown.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -1492,7 +2083,7 @@ export default function MergePage() {
                   className="w-full gap-2"
                   onClick={runMerge}
                   disabled={
-                    isProcessing || order.length === 0 || loadingFiles
+                    isProcessing || outputPageCount === 0 || loadingFiles
                   }
                 >
                   {isProcessing ? (
