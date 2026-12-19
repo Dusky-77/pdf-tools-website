@@ -1,0 +1,32 @@
+*_IGCSE_*/
+*_O-Level_*/
+*_A-Level_*/
+
+[0-9][0-9][0-9][0-9]\ IGCSE\ */
+[0-9][0-9][0-9][0-9]\ O-Level\ */
+[0-9][0-9][0-9][0-9]\ A-Level\ */
+
+all_papers/
+
+0620_IGCSE_Chemistry/
+5070_O-Level_Chemistry/
+0625_IGCSE_Physics/
+5054_O-Level_Physics/
+0580_IGCSE_Mathematics/
+4024_O-Level_Mathematics/
+0606_IGCSE_Additional_Mathematics/
+4037_O-Level_Additional_Mathematics/
+0417_IGCSE_ICT/
+0460_IGCSE_Geography/
+0478_IGCSE_Computer_Science/
+0610_IGCSE_Biology/
+0493_IGCSE_Islamiyat/
+
+*.zip
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+
+missing.log
+*.log

@@ -17,11 +17,20 @@ import {
   FileCode2,
   ChevronDown,
   LayoutGrid,
+  Library,
+  type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeSwitcher } from "@/components/theme-switcher";
 
-const links = [
+const links: {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  short: string;
+  /** Shorter label used in the full inline bar so 10 links still fit. */
+  navLabel?: string;
+}[] = [
   { href: "/", label: "Home", icon: Home, short: "Home" },
   { href: "/split", label: "Split", icon: Scissors, short: "Split" },
   { href: "/merge", label: "Merge", icon: Merge, short: "Merge" },
@@ -29,6 +38,13 @@ const links = [
   { href: "/convert", label: "PDF → SVG", icon: FileImage, short: "SVG" },
   { href: "/flatten", label: "Flatten", icon: Stamp, short: "Flatten" },
   { href: "/markscheme", label: "Markscheme", icon: GraduationCap, short: "Marks" },
+  {
+    href: "/past-papers",
+    label: "Past Papers",
+    icon: Library,
+    short: "Papers",
+    navLabel: "Papers",
+  },
   { href: "/history", label: "History", icon: History, short: "History" },
   { href: "/settings", label: "Settings", icon: Settings, short: "Settings" },
 ];
@@ -73,7 +89,7 @@ export function Nav() {
   return (
     <>
       <header className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/90 backdrop-blur-xl supports-[backdrop-filter]:bg-background/75">
-        <div className="relative mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+        <div className="relative mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 2xl:max-w-7xl">
           <Link href="/" className="group flex shrink-0 items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/15 text-primary transition-transform group-hover:scale-105">
               <Layers className="h-5 w-5" />
@@ -86,7 +102,7 @@ export function Nav() {
           {/* Full inline navigation on very wide screens. */}
           <nav
             aria-label="Primary"
-            className="hidden items-center gap-0.5 rounded-2xl border border-border/50 bg-card/60 p-1.5 shadow-sm 2xl:flex"
+            className="hidden items-center gap-0.5 rounded-2xl border border-border/50 bg-card/60 p-1 shadow-sm 2xl:flex"
           >
             {links.map((link) => {
               const active = isActivePath(pathname, link.href);
@@ -97,7 +113,7 @@ export function Nav() {
                   href={link.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "relative flex items-center gap-1 rounded-xl px-2 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active
                       ? "text-primary"
                       : "text-muted-foreground hover:text-foreground"
@@ -112,7 +128,7 @@ export function Nav() {
                   )}
                   <Icon className="relative h-4 w-4" />
                   <span className="relative whitespace-nowrap">
-                    {link.label}
+                    {link.navLabel ?? link.label}
                   </span>
                 </Link>
               );
@@ -272,7 +288,7 @@ export function Nav() {
 
       <nav
         aria-label="Primary"
-        className="fixed bottom-0 left-0 right-0 z-50 grid grid-cols-9 items-center gap-0.5 border-t border-border/60 bg-background/95 px-1.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xl lg:hidden supports-[backdrop-filter]:bg-background/80"
+        className="fixed bottom-0 left-0 right-0 z-50 grid grid-cols-10 items-center gap-0.5 border-t border-border/60 bg-background/95 px-1.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xl lg:hidden supports-[backdrop-filter]:bg-background/80"
       >
         {links.map((link) => {
           const active = isActivePath(pathname, link.href);

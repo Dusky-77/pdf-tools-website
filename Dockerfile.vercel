@@ -134,7 +134,7 @@ WORKDIR /app
 
 COPY requirements.txt ./
 RUN pip install -r requirements.txt \
- && python3 -c "import pymupdf, PIL; print('python deps ok')" \
+ && python3 -c "import pymupdf, PIL, requests, bs4, pypdf; print('python deps ok')" \
  && gs --version
 
 COPY package.json package-lock.json ./

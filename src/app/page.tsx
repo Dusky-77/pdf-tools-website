@@ -14,6 +14,7 @@ import {
   Stamp,
   GraduationCap,
   FileCode2,
+  Library,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -71,6 +72,14 @@ const tools: {
     title: "Flatten PDF",
     desc: "Lock text into unselectable vector outlines (Ghostscript) or full-page raster at custom DPI.",
     cta: "Open flattener",
+  },
+  {
+    href: "/past-papers",
+    icon: Library,
+    title: "Past Paper Fetcher",
+    desc: "Pull Cambridge IGCSE, O-Level and A-Level question papers, mark schemes, examiner reports and inserts with the original multi-source fetcher - then download PDFs or one ZIP with yearly merges.",
+    cta: "Open fetcher",
+    badge: "New",
   },
 ];
 

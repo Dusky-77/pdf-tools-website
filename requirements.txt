@@ -1,2 +1,6 @@
 pymupdf>=1.24.0,<2
 Pillow>=10.0.0
+# Past Paper Fetcher (past_paper_fetcher/) — same versions as its requirements.txt.
+requests>=2.34.2
+beautifulsoup4>=4.15.0
+pypdf>=6.18.1
