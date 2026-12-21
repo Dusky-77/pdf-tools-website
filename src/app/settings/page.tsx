@@ -73,8 +73,8 @@ export default function SettingsPage() {
                       Welcome intro animation
                     </label>
                     <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                      Floats in after the page is ready and magics away in under
-                      2.5 seconds. Click anywhere or press Esc to skip.
+                      Floats in after the page is ready and magics away in about
+                      4.6 seconds. Click anywhere or press Esc to skip.
                     </p>
                   </div>
                 </div>
@@ -103,10 +103,10 @@ export default function SettingsPage() {
                       Tool entry animations
                     </label>
                     <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                      A quick scene tailored to each tool — sheets slide and snap
-                      for Merge, a page slices apart for Split, layers tighten
-                      for Flatten, and a sheet flips for PDF → SVG. Never blocks
-                      the controls.
+                      A signature scene tailored to each tool that plays for
+                      about 2.8 seconds — sheets glide and snap for Merge, a page
+                      slices apart for Split, layers tighten for Flatten, and a
+                      sheet flips for PDF → SVG. Never blocks the controls.
                     </p>
                   </div>
                 </div>

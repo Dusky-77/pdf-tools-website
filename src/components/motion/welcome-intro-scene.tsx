@@ -381,7 +381,7 @@ export function WelcomeIntroScene({
             className="h-full w-full origin-left rounded-full bg-gradient-to-r from-primary/30 via-primary to-primary/30"
             initial={{ scaleX: 0 }}
             animate={started && !leaving ? { scaleX: 1 } : { scaleX: 0 }}
-            transition={{ duration: started ? 1.55 : 0.2, ease: EASE_OUT }}
+            transition={{ duration: started ? 3.85 : 0.2, ease: EASE_OUT }}
           />
         </div>
       </motion.div>

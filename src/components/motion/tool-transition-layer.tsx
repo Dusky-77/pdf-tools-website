@@ -14,7 +14,7 @@ import {
 } from "./tool-transition-scenes";
 
 /** How long the scene stays fully visible before folding away. */
-const SCENE_HOLD_MS = 310;
+const SCENE_HOLD_MS = 2600;
 /** Exit tween after the hold completes. */
 const SCENE_EXIT_MS = 180;
 /** Entrance tween. */

@@ -12,7 +12,7 @@ import {
 import { WelcomeIntroScene } from "./welcome-intro-scene";
 
 /** Time the constellation floats before it folds away on its own. */
-export const INTRO_HOLD_MS = 1750;
+export const INTRO_HOLD_MS = 4100;
 /** Exit duration for the automatic "magic away" reveal. */
 export const INTRO_EXIT_MS = 520;
 /** Exit duration when the visitor skips (click/tap or Escape). */
