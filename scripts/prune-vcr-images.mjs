@@ -349,18 +349,13 @@ async function main() {
     return;
   }
 
-  // `targets.production` is the deployment currently serving production
-  // traffic, which is the only deployment whose image we must keep.
-  const project = await api(`/v9/projects/${encodeURIComponent(PROJECT_ID)}`);
-  const live = project?.targets?.production;
+  // No production deployment is building (checked above), so the newest READY
+  // production deployment is the one currently serving production traffic.
+  // Its image is the only one we must keep. Deriving this from the deployment
+  // list keeps the OIDC policy scoped to read:deployment + read-write:vcr.
+  const live = recent.find((d) => d.state === "READY");
   if (!live) {
-    console.log("No live production deployment found for this project; skipping cleanup.");
-    return;
-  }
-  if (live.readyState && live.readyState !== "READY") {
-    console.log(
-      `Live production deployment ${live.id} is ${live.readyState}; skipping cleanup.`,
-    );
+    console.log("No READY production deployment found for this project; skipping cleanup.");
     return;
   }
 
