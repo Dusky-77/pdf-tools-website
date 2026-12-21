@@ -1,0 +1,43 @@
+name: Prune old Vercel container images
+
+# Every push to main makes Vercel build and push a new container image to the
+# project's Container Registry repository. Vercel keeps old images, and they
+# count toward the Hobby plan's 10 GB Images Storage limit. This workflow waits
+# for the new production deployment, then keeps only its image.
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Safety net for deployments not triggered by a push to main, or a missed run.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+# Never run two prunes at once, and don't cancel an in-flight prune.
+concurrency:
+  group: prune-vcr-images
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # GitHub OIDC -> short-lived Vercel token; no stored secret
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Wait for deployment and prune old registry images
+        env:
+          VERCEL_PROJECT_ID: prj_yON30f1YHgxMxqC9OphFRy4zr9Tn
+          VERCEL_TEAM_ID: team_MRiDhhsXHaQXNP9ycuXXK1NT
+          VCR_REPOSITORY: dockerfile
+          EXPECTED_SHA: ${{ github.sha }}
+          WAIT_FOR_DEPLOYMENT: ${{ github.event_name == 'push' && '1' || '0' }}
+          WAIT_TIMEOUT_SECONDS: "1500"
+        run: node scripts/prune-vcr-images.mjs --apply

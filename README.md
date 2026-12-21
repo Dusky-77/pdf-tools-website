@@ -41,6 +41,16 @@ The repository ships a `Dockerfile.vercel` at its root that fixes this in the **
 
 Vercel selects the Container preset automatically when it sees `Dockerfile.vercel`, taking precedence over the detected Next.js preset. Just commit/push (or redeploy). If the project still builds as Next.js, open **Project Settings → Build & Development Settings → Framework Preset** and choose **Container**, then redeploy. No environment variables, extra projects or code changes are required.
 
+### Container image storage cleanup (Vercel Container Registry)
+
+Every push to `main` builds and pushes a new container image (~0.5–0.8 GB) to the project's Vercel Container Registry (VCR) repository `dockerfile`. Vercel does not delete older images when a new deployment goes live, so they accumulate against the Hobby plan's **10 GB Images Storage** limit. This repository keeps only the image used by the live production deployment:
+
+- `.github/workflows/prune-vcr-images.yml` runs on every push to `main`, on a daily schedule as a safety net, and on manual dispatch.
+- `scripts/prune-vcr-images.mjs` waits for the Vercel production deployment of that push to become `READY`, skips cleanup while a newer production deployment is still building, then deletes every image in `dockerfile` except the newest image tagged with the live deployment's commit SHA. It uses `permissions: id-token: write` and exchanges the GitHub Actions OIDC token for a short-lived Vercel CLI token — no long-lived Vercel token is stored in repository secrets.
+- The OIDC policy is `github-actions-prune-vcr-images` (ID `pol_d2f90345-b8c9-49b9-b58e-bac226527ae3`): app `vercel-cli`, commands `vcr image ls` and `vcr image rm`, permission `read-write:vcr`, scoped to project `pdf-tools-website`, with claims `aud=https://github.com/Dusky-77`, `repository=Dusky-77/pdf-tools-website`, `ref=refs/heads/main`. If the repository owner/name or default branch changes, update the policy with `vercel oidc-policies update`.
+- Trade-off: once older images are removed, instant rollback to those older deployments fails because their images no longer exist. Roll forward with a new commit instead.
+- Manual/local run: set `VERCEL_TOKEN`, `VERCEL_PROJECT_ID` and `VERCEL_TEAM_ID`, then run `node scripts/prune-vcr-images.mjs` for a dry run (prints what would be deleted) and add `--apply` to delete. `node scripts/prune-vcr-images.mjs --help` lists the other optional variables.
+
 ### Sending PDFs larger than 4.5 MB (Vercel Blob direct uploads)
 
 Vercel Functions (including containers) accept request bodies up to **4.5 MB** by default. To upload PDFs up to **200 MB** without leaving Vercel, the app uploads large files **directly from the browser to Vercel Blob** and passes only the blob URL to the API routes:
