@@ -106,6 +106,17 @@ Extraction output per document: metadata (syllabus code, title, component, sessi
 
 Features: drag & drop multi-PDF queue with per-file status and rejection reasons, bundle document tabs, search with highlighting, marks / guidance-tag filters, sort by marks, show/hide marks, guidance and page references, grouping dividers, MCQ key grid, copy question / copy all, TXT / Markdown / CSV / JSON / PDF downloads (respecting options and filters), per-question PDF page extraction and a ZIP of all per-question PDFs (`pdf-lib`), plus an "everything" ZIP with per-document `pdf` (clean, print-ready), `_source.pdf` (original pages), `txt/md/csv/json` and a manifest. The queue card is clickable anywhere and each completed file has its own PDF download that honours the Options panel, while the "everything" ZIP exports every file in full. Scrolling uses a capped momentum ease (no CSS smooth-scroll conflicts) and every scrollbar has theme-coloured arrow buttons at both ends. Filter menus, tooltips, confirmation dialogs and collapsible panels are themed with spring animations, hovering tooltips follow the active theme instead of the OS dark box, and warning/MCQ colours are tuned for the light and Haze themes.
 
+## Motion & animation
+
+Two toggleable motion layers sit on top of the existing UI (both on by default):
+
+- **Welcome intro** — a full-screen constellation of floating document sheets, orbiting tool icons, particles and theme-aware typography. It starts only after the window `load` event and web fonts settle, holds for ~1.75 s, then folds/blurs away in ~0.5 s (about 2.3 s total, capped under 2.6 s). Clicking/tapping anywhere, pressing `Esc`, or the "Skip intro" pill dismisses it in under 0.2 s. It plays once on initial load; navigating between tools never replays it.
+- **Tool entry transitions** — a short, unique, non-blocking scene whenever a route changes: sheets slide and snap for Merge, a page slices apart for Split, layers tighten under a stamp for Flatten, code compiles into a page for LaTeX, a sheet flips into vector art for PDF → SVG, rows tick for Markscheme, year sheets fan out for Past Papers, a clock sweeps for History and sliders settle for Settings. The overlay is `pointer-events: none` throughout and unmounts after ~0.5 s, so controls are usable immediately.
+
+Preferences live in **Settings → Motion & Animation** (two switches plus "Preview intro" / "Preview merge" buttons) and persist in `localStorage` under `pdf-tools:motion-prefs`. When the OS requests reduced motion (`prefers-reduced-motion: reduce`), both layers are automatically suppressed, the stored switches are left untouched, previews are disabled and Settings shows a notice.
+
+Code lives in `src/lib/motion-prefs.ts` (store, `useSyncExternalStore` hooks, reduced-motion detection), `src/components/motion/welcome-intro.tsx` + `welcome-intro-scene.tsx`, `src/components/motion/tool-transition-layer.tsx` + `tool-transition-scenes.tsx`; both layers are mounted once in `src/app/layout.tsx`. Animations use GPU-friendly `transform`, `opacity`, `clip-path` and a sparing `filter: blur()`; theme colours come from the existing CSS variables.
+
 ## Scripts
 
 | CLI                                       | Web                                   |

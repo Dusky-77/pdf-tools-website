@@ -4,6 +4,8 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Nav } from "@/components/nav";
 import { SmoothScroll } from "@/components/smooth-scroll";
 import { TooltipLayer } from "@/components/tooltip-layer";
+import { WelcomeIntro } from "@/components/motion/welcome-intro";
+import { ToolTransitionLayer } from "@/components/motion/tool-transition-layer";
 import { Toaster } from "sonner";
 import "./globals.css";
 
@@ -45,6 +47,8 @@ export default function RootLayout({
           <Nav />
           {/* Content sits below sticky header; bottom padding clears mobile nav */}
           <main className="relative z-0 flex-1 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-10">{children}</main>
+          <ToolTransitionLayer />
+          <WelcomeIntro />
           <Toaster
             position="bottom-right"
             richColors

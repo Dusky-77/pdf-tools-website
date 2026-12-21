@@ -744,6 +744,71 @@ body {
   animation: lp-match-pop 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* ─── Motion: welcome intro & tool transitions ───────────── */
+.intro-grid {
+  background-image:
+    linear-gradient(to right, rgb(var(--primary) / 0.09) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(var(--primary) / 0.09) 1px, transparent 1px);
+  background-size: 56px 56px;
+  -webkit-mask-image: radial-gradient(ellipse 72% 66% at 50% 44%, #000 18%, transparent 76%);
+  mask-image: radial-gradient(ellipse 72% 66% at 50% 44%, #000 18%, transparent 76%);
+}
+
+@keyframes motion-shine-sweep {
+  0% {
+    transform: translateX(-130%) skewX(-18deg);
+  }
+  55%,
+  100% {
+    transform: translateX(150%) skewX(-18deg);
+  }
+}
+
+.motion-shine {
+  position: relative;
+  overflow: hidden;
+}
+
+.motion-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 22%,
+    rgb(255 255 255 / 0.42) 48%,
+    transparent 74%
+  );
+  animation: motion-shine-sweep 2.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes intro-title-sheen {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+.intro-title {
+  background-image: linear-gradient(
+    100deg,
+    rgb(var(--foreground)) 0%,
+    rgb(var(--primary)) 34%,
+    rgb(var(--primary)) 52%,
+    rgb(var(--foreground)) 86%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: intro-title-sheen 3.6s ease-in-out infinite;
+}
+
 /* ─── Motion / scroll comfort ─────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
