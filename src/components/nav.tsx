@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -18,17 +18,19 @@ import {
   ChevronDown,
   LayoutGrid,
   Library,
-  type LucideIcon,
 } from "lucide-react";
+import { PdfShrinkIcon } from "@/components/icons/pdf-shrink-icon";
 import { cn } from "@/lib/utils";
 import { ThemeSwitcher } from "@/components/theme-switcher";
+
+type NavIcon = ComponentType<{ className?: string }>;
 
 const links: {
   href: string;
   label: string;
-  icon: LucideIcon;
+  icon: NavIcon;
   short: string;
-  /** Shorter label used in the full inline bar so 10 links still fit. */
+  /** Shorter label used in the full inline bar so all links fit. */
   navLabel?: string;
 }[] = [
   { href: "/", label: "Home", icon: Home, short: "Home" },
@@ -37,6 +39,13 @@ const links: {
   { href: "/latex", label: "LaTeX", icon: FileCode2, short: "LaTeX" },
   { href: "/convert", label: "PDF → SVG", icon: FileImage, short: "SVG" },
   { href: "/flatten", label: "Flatten", icon: Stamp, short: "Flatten" },
+  {
+    href: "/compress",
+    label: "Compress PDF",
+    icon: PdfShrinkIcon,
+    short: "Shrink",
+    navLabel: "Compress",
+  },
   { href: "/markscheme", label: "Markscheme", icon: GraduationCap, short: "Marks" },
   {
     href: "/past-papers",
@@ -288,7 +297,7 @@ export function Nav() {
 
       <nav
         aria-label="Primary"
-        className="fixed bottom-0 left-0 right-0 z-50 grid grid-cols-10 items-center gap-0.5 border-t border-border/60 bg-background/95 px-1.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xl lg:hidden supports-[backdrop-filter]:bg-background/80"
+        className="fixed bottom-0 left-0 right-0 z-50 grid grid-cols-11 items-center gap-0 border-t border-border/60 bg-background/95 px-1 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xl lg:hidden supports-[backdrop-filter]:bg-background/80"
       >
         {links.map((link) => {
           const active = isActivePath(pathname, link.href);
@@ -299,7 +308,7 @@ export function Nav() {
               href={link.href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex min-w-0 flex-col items-center gap-0.5 rounded-xl px-0 py-1.5 text-[8px] font-medium leading-tight tracking-tight transition-colors min-[300px]:text-[9px] sm:px-0.5 sm:text-[10px]",
+                "flex min-w-0 flex-col items-center gap-0.5 rounded-xl px-0 py-1.5 text-[7px] font-medium leading-tight tracking-tight transition-colors min-[360px]:text-[8px] sm:text-[9px]",
                 active
                   ? "bg-primary/10 text-primary"
                   : "text-muted-foreground hover:text-foreground"

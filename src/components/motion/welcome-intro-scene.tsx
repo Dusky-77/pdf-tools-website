@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { motion, type Variants } from "framer-motion";
 import {
   FileCode2,
@@ -14,22 +14,23 @@ import {
   Scissors,
   Sparkles,
   Stamp,
-  type LucideIcon,
 } from "lucide-react";
+import { PdfShrinkIcon } from "@/components/icons/pdf-shrink-icon";
 import { cn } from "@/lib/utils";
 
 const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const EASE_IN: [number, number, number, number] = [0.65, 0, 0.35, 1];
 
-const ORBIT_ICONS: { icon: LucideIcon; angle: number }[] = [
+const ORBIT_ICONS: { icon: ComponentType<{ className?: string }>; angle: number }[] = [
   { icon: Scissors, angle: -90 },
-  { icon: Merge, angle: -45 },
-  { icon: FileCode2, angle: 0 },
-  { icon: FileImage, angle: 45 },
-  { icon: Library, angle: 90 },
-  { icon: Stamp, angle: 135 },
-  { icon: GraduationCap, angle: 180 },
-  { icon: Layers, angle: 225 },
+  { icon: Merge, angle: -50 },
+  { icon: FileCode2, angle: -10 },
+  { icon: FileImage, angle: 30 },
+  { icon: PdfShrinkIcon, angle: 70 },
+  { icon: Library, angle: 110 },
+  { icon: Stamp, angle: 150 },
+  { icon: GraduationCap, angle: 190 },
+  { icon: Layers, angle: 230 },
 ];
 
 const ORBIT_RADIUS_X = 41;

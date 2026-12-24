@@ -1,6 +1,6 @@
 # PDF Tools & LaTeX
 
-A calm, modern workspace for everyday PDF and LaTeX jobs — split, merge, extract Cambridge markschemes, compile LaTeX, export pages to SVG and flatten PDFs. Everything runs through a local-first browser UI and files are processed briefly, then discarded. No account required.
+A calm, modern workspace for everyday PDF and LaTeX jobs — split, merge, compress, extract Cambridge markschemes, compile LaTeX, export pages to SVG and flatten PDFs. Everything runs through a local-first browser UI and files are processed briefly, then discarded. No account required.
 
 ## Core tools
 
@@ -10,6 +10,7 @@ A calm, modern workspace for everyday PDF and LaTeX jobs — split, merge, extra
 - **Markscheme** (`/markscheme`) — Cambridge-only question, mark and guidance extraction with TXT, Markdown, CSV, JSON and PDF exports.
 - **PDF → SVG** (`/convert`) — per-page vector export via PyMuPDF.
 - **Flatten** (`/flatten`) — vector text outlines or full-page raster at custom DPI.
+- **Compress** (`/compress`) — lossless structure optimization, selective JPEG/DPI/grayscale recompression or Ghostscript presets, with before/after size comparison and batch ZIP download.
 - **Past Papers** (`/past-papers`) — fetch Cambridge IGCSE, O-Level and A-Level papers.
 
 ## Run locally

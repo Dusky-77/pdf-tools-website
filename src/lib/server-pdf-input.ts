@@ -128,8 +128,11 @@ export async function readPdfRequest(
     }
 
     const fields: Record<string, string> = {};
-    for (const key of ["mode", "dpi", "pages", "textAsPath"]) {
-      if (body[key] !== undefined && body[key] !== null) fields[key] = String(body[key]);
+    for (const [key, value] of Object.entries(body)) {
+      if (key === "blobUrl" || key === "name") continue;
+      if (value !== undefined && value !== null && typeof value !== "object") {
+        fields[key] = String(value);
+      }
     }
 
     const downloaded = await downloadUploadedBlob(blobUrl);

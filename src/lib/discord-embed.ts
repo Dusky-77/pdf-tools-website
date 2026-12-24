@@ -26,7 +26,7 @@
 export const SITE_NAME = "PDF Tools & LaTeX";
 export const SITE_SHORT_NAME = "PDF Tools";
 export const SITE_DESCRIPTION =
-  "Split, merge, extract markschemes, compile LaTeX, export SVG and flatten PDFs.";
+  "Split, merge, compress, extract markschemes, compile LaTeX, export SVG and flatten PDFs.";
 export const SITE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL ?? "https://pdf-tools-website-six.vercel.app"
 ).replace(/\/+$/, "");
@@ -40,7 +40,7 @@ export const OG_IMAGE_PATH = "/og-banner.png";
 export const OG_IMAGE_WIDTH = 1200;
 export const OG_IMAGE_HEIGHT = 630;
 export const OG_IMAGE_ALT =
-  "PDF Tools & LaTeX — split, merge, markscheme, SVG, flatten and LaTeX";
+  "PDF Tools & LaTeX — split, merge, compress, markscheme, SVG, flatten and LaTeX";
 
 export const OG_IMAGE_URL = `${SITE_URL}${OG_IMAGE_PATH}`;
 
@@ -91,6 +91,7 @@ export const discordComponentEmbed = {
         type: 1,
         components: [
           linkButton("Flatten PDF", `${SITE_URL}/flatten`),
+          linkButton("Compress PDF", `${SITE_URL}/compress`),
           linkButton("Past Papers", `${SITE_URL}/past-papers`),
           linkButton(
             "GitHub",

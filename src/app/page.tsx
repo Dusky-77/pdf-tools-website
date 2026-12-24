@@ -1,5 +1,6 @@
 "use client";
 
+import type { ComponentType } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -15,14 +16,14 @@ import {
   GraduationCap,
   FileCode2,
   Library,
-  type LucideIcon,
 } from "lucide-react";
+import { PdfShrinkIcon } from "@/components/icons/pdf-shrink-icon";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
 const tools: {
   href: string;
-  icon: LucideIcon;
+  icon: ComponentType<{ className?: string }>;
   title: string;
   desc: string;
   cta: string;
@@ -74,6 +75,14 @@ const tools: {
     cta: "Open flattener",
   },
   {
+    href: "/compress",
+    icon: PdfShrinkIcon,
+    title: "Compress PDF",
+    desc: "Shrink PDFs with lossless structure, selective JPEG/DPI recompression, or Ghostscript screen/printer presets. Compare before/after sizes and keep the original if nothing got smaller.",
+    cta: "Open compressor",
+    badge: "New",
+  },
+  {
     href: "/past-papers",
     icon: Library,
     title: "Past Paper Fetcher",
@@ -87,7 +96,7 @@ const features = [
   {
     icon: Layers,
     title: "Multiple tools, one UI",
-    desc: "Split, merge and extract mark schemes — all tools share the same calm workspace, themes, and download patterns.",
+    desc: "Split, merge, compress, flatten and extract mark schemes — all tools share the same calm workspace, themes, and download patterns.",
   },
   {
     icon: Zap,
@@ -102,7 +111,7 @@ const features = [
   {
     icon: Sparkles,
     title: "Same engines as the CLIs",
-    desc: "Split rules from the original splitter; SVG export and mark scheme extraction via PyMuPDF.",
+    desc: "Split rules from the original splitter; SVG export and mark scheme extraction via PyMuPDF; PDF compression via pikepdf/Pillow with Ghostscript presets.",
   },
 ];
 
@@ -118,7 +127,7 @@ export default function HomePage() {
         >
           <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-border/60 bg-card/60 px-4 py-1.5 text-sm text-muted-foreground backdrop-blur-md">
             <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
-            Split · Merge · Markschemes · PDF → SVG · No account
+            Split · Merge · Compress · Markscheme · SVG · No account
           </div>
 
           <h1 className="mx-auto max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl md:text-6xl">
@@ -129,10 +138,10 @@ export default function HomePage() {
           </h1>
 
           <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground">
-            Split and merge PDFs, extract Cambridge mark scheme guidelines into
-            clean, exportable questions, export every page as SVG, or compile
-            LaTeX with XeLaTeX and download the PDF - with previews, side
-            panels, and a premium interface.
+            Split and merge PDFs, compress oversized files, extract Cambridge
+            mark scheme guidelines into clean, exportable questions, export
+            every page as SVG, or compile LaTeX with XeLaTeX and download the
+            PDF - with previews, side panels, and a premium interface.
           </p>
 
           <div className="mt-10 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
@@ -171,6 +180,12 @@ export default function HomePage() {
               <Link href="/flatten">
                 <Stamp className="h-4 w-4" />
                 Flatten PDF
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="lg" className="gap-2">
+              <Link href="/compress">
+                <PdfShrinkIcon className="h-4 w-4" />
+                Compress PDF
               </Link>
             </Button>
           </div>

@@ -1,5 +1,8 @@
 pymupdf>=1.24.0,<2
 Pillow>=10.0.0
+# PDF Compressor (/api/pdf-compress, scripts/shrink_pdf.py): structural qpdf
+# optimization + image recompression; Ghostscript is installed in Dockerfile.vercel.
+pikepdf>=9.0
 # Past Paper Fetcher (past_paper_fetcher/) — same versions as its requirements.txt.
 requests>=2.34.2
 beautifulsoup4>=4.15.0

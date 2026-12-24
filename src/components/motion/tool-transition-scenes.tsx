@@ -1,8 +1,10 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { motion } from "framer-motion";
 import {
+  ArrowLeft,
+  ArrowRight,
   Clock3,
   FileCode2,
   FileImage,
@@ -17,8 +19,8 @@ import {
   SlidersHorizontal,
   Sparkles,
   Stamp,
-  type LucideIcon,
 } from "lucide-react";
+import { PdfShrinkIcon } from "@/components/icons/pdf-shrink-icon";
 import { cn } from "@/lib/utils";
 
 const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -32,6 +34,7 @@ export type ToolRoute =
   | "/latex"
   | "/convert"
   | "/flatten"
+  | "/compress"
   | "/markscheme"
   | "/past-papers"
   | "/history"
@@ -39,7 +42,7 @@ export type ToolRoute =
 
 export const TOOL_SCENES: Record<
   ToolRoute,
-  { label: string; icon: LucideIcon }
+  { label: string; icon: ComponentType<{ className?: string }> }
 > = {
   "/": { label: "Workspace", icon: Home },
   "/split": { label: "Split PDF", icon: Scissors },
@@ -47,6 +50,7 @@ export const TOOL_SCENES: Record<
   "/latex": { label: "LaTeX Compiler", icon: FileCode2 },
   "/convert": { label: "PDF → SVG", icon: FileImage },
   "/flatten": { label: "Flatten PDF", icon: Stamp },
+  "/compress": { label: "Compress PDF", icon: PdfShrinkIcon },
   "/markscheme": { label: "Markscheme", icon: GraduationCap },
   "/past-papers": { label: "Past Papers", icon: Library },
   "/history": { label: "History", icon: Clock3 },
@@ -141,6 +145,7 @@ function HomeScene() {
     { icon: Merge, x: 38, y: -30 },
     { icon: FileImage, x: -36, y: 30 },
     { icon: Lock, x: 42, y: 26 },
+    { icon: PdfShrinkIcon, x: 0, y: -44 },
   ];
   return (
     <SceneShell>
@@ -556,6 +561,75 @@ function LatexScene() {
   );
 }
 
+/** Compress — a sheet squeezes down between inward arrows and a savings chip pops. */
+function CompressScene() {
+  return (
+    <SceneShell>
+      <div className="relative flex h-full w-full items-center justify-center">
+        <motion.div
+          aria-hidden="true"
+          animate={{ opacity: [0.2, 0.5, 0.2], scale: [1, 1.03, 1] }}
+          transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
+          className="absolute h-[104px] w-[78px] rounded-[11px] border border-dashed border-primary/30"
+        />
+
+        <motion.div
+          initial={{ opacity: 0.4, scale: 1.08 }}
+          animate={{
+            opacity: [0.4, 1, 1, 1],
+            scale: [1.08, 1.08, 0.72, 0.72],
+          }}
+          transition={{
+            delay: 0.35,
+            duration: 2.35,
+            times: [0, 0.28, 0.7, 1],
+            ease: EASE_OUT,
+          }}
+          className={cn(SHEET_CLASS, "relative flex h-[104px] w-[78px] flex-col p-2.5")}
+        >
+          <SheetHeader />
+          <div className="mt-2.5">
+            <Lines count={4} />
+          </div>
+          <div className="mt-auto flex items-center justify-between text-[7px] font-bold uppercase tracking-[0.14em] text-primary/80">
+            <span>PDF</span>
+            <PdfShrinkIcon className="h-3 w-3" />
+          </div>
+        </motion.div>
+
+        <motion.span
+          aria-hidden="true"
+          initial={{ opacity: 0, x: -12 }}
+          animate={{ opacity: [0, 1, 1, 0.35], x: [-12, 0, 7, 7] }}
+          transition={{ delay: 0.55, duration: 1.55, ease: EASE_OUT }}
+          className="absolute left-1 top-1/2 -translate-y-1/2 text-primary/80"
+        >
+          <ArrowRight className="h-4 w-4" />
+        </motion.span>
+        <motion.span
+          aria-hidden="true"
+          initial={{ opacity: 0, x: 12 }}
+          animate={{ opacity: [0, 1, 1, 0.35], x: [12, 0, -7, -7] }}
+          transition={{ delay: 0.55, duration: 1.55, ease: EASE_OUT }}
+          className="absolute right-1 top-1/2 -translate-y-1/2 text-primary/80"
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </motion.span>
+
+        <motion.span
+          initial={{ opacity: 0, scale: 0.55, y: 6 }}
+          animate={{ opacity: [0, 1, 1], scale: [0.55, 1.1, 1], y: 6 }}
+          transition={{ delay: 1.45, duration: 0.6, ease: EASE_OUT }}
+          className="absolute bottom-1 right-0 z-20 flex items-center gap-1 rounded-md border border-primary/30 bg-card px-1.5 py-1 text-[8px] font-bold uppercase tracking-wider text-primary shadow-md"
+        >
+          <PdfShrinkIcon className="h-2.5 w-2.5" />
+          −64%
+        </motion.span>
+      </div>
+    </SceneShell>
+  );
+}
+
 /** Markscheme — answer rows land with ticks while the cap rocks into place. */
 function MarkschemeScene() {
   return (
@@ -875,6 +949,7 @@ const SCENES: Record<ToolRoute, () => ReactNode> = {
   "/latex": LatexScene,
   "/convert": ConvertScene,
   "/flatten": FlattenScene,
+  "/compress": CompressScene,
   "/markscheme": MarkschemeScene,
   "/past-papers": PastPapersScene,
   "/history": HistoryScene,
