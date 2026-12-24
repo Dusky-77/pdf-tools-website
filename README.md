@@ -23,6 +23,8 @@ npm run dev
 
 Open http://localhost:3000. Python 3 must be on `PATH`; Ghostscript must be bundled under `bin/gs` or available on `PATH`. See `Dockerfile.vercel` for the container setup.
 
+Visitor analytics use Vercel Web Analytics (`@vercel/analytics`), mounted in the root layout. The insights script is served automatically on Vercel once Web Analytics is enabled for the project; it is not available in local development.
+
 ## Links
 
 - GitHub: https://github.com/Dusky-77/pdf-tools-website
