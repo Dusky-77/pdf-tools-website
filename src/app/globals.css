@@ -124,6 +124,35 @@
   --scroll-arrow-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.4 2l3 3-3 3' fill='none' stroke='%230f9e94' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
+/* Warm, paper-and-coffee palette (cream, apricot, honey, espresso, clay). */
+[data-theme="latte"] {
+  --background: 241 232 191; /* #f1e8bf */
+  --foreground: 73 54 48; /* #493630 */
+  --card: 247 211 166; /* #f7d3a6 */
+  --card-foreground: 73 54 48;
+  --popover: 247 211 166;
+  --popover-foreground: 73 54 48;
+  --primary: 104 60 37; /* #683c25 */
+  --primary-foreground: 243 247 186; /* #f3f7ba */
+  --primary-rgb: 104, 60, 37;
+  --secondary: 214 174 147; /* #d6ae93 */
+  --secondary-foreground: 73 54 48;
+  --muted: 223 197 176; /* #dfc5b0 */
+  --muted-foreground: 104 60 37;
+  --accent: 233 188 122; /* #e9bc7a */
+  --accent-foreground: 73 54 48;
+  --destructive: 154 78 56; /* darkened clay (#c18971) for readable error text */
+  --destructive-foreground: 243 247 186;
+  --border: 214 174 147; /* #d6ae93 */
+  --input: 193 137 113; /* #c18971 */
+  --ring: 104 60 37;
+  --glow: 233 188 122;
+  --scroll-arrow-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 6.6 5 3.6l3 3' fill='none' stroke='%23683c25' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.4 5 6.4l3-3' fill='none' stroke='%23683c25' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M6.6 2 3.6 5l3 3' fill='none' stroke='%23683c25' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --scroll-arrow-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.4 2l3 3-3 3' fill='none' stroke='%23683c25' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
 @theme inline {
   --color-background: rgb(var(--background));
   --color-foreground: rgb(var(--foreground));
@@ -197,6 +226,12 @@ body {
 [data-theme="midnight"] body {
   background-image:
     radial-gradient(ellipse 70% 40% at 50% -20%, rgba(167, 139, 250, 0.15), transparent);
+}
+
+[data-theme="latte"] body {
+  background-image:
+    radial-gradient(ellipse 80% 50% at 15% -10%, rgba(233, 188, 122, 0.22), transparent),
+    radial-gradient(ellipse 60% 40% at 85% 110%, rgba(193, 137, 113, 0.14), transparent);
 }
 
 :focus-visible {

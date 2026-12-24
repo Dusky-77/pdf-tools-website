@@ -79,7 +79,7 @@ export default function RootLayout({
         <ThemeProvider
           attribute="data-theme"
           defaultTheme="light"
-          themes={["light", "dark", "midnight", "haze"]}
+          themes={["light", "dark", "midnight", "haze", "latte"]}
           enableSystem={false}
           disableTransitionOnChange={false}
         >

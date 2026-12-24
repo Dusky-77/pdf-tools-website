@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useTheme } from "next-themes";
 import { motion, AnimatePresence } from "framer-motion";
-import { Sun, Moon, Sparkles, CloudFog, Check, ChevronDown } from "lucide-react";
+import { Sun, Moon, Sparkles, CloudFog, Coffee, Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -12,6 +12,7 @@ const themes = [
   { id: "dark", label: "Dark", icon: Moon, description: "Deep charcoal" },
   { id: "midnight", label: "Midnight", icon: Sparkles, description: "Violet accents" },
   { id: "haze", label: "Haze", icon: CloudFog, description: "Glassy teal" },
+  { id: "latte", label: "Latte", icon: Coffee, description: "Warm cream & espresso" },
 ] as const;
 
 export function ThemeSwitcher({ className }: { className?: string }) {

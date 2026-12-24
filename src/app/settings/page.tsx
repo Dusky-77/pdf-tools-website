@@ -43,7 +43,7 @@ export default function SettingsPage() {
             <CardHeader>
               <CardTitle className="text-lg">Theme</CardTitle>
               <CardDescription>
-                Choose between Light, Dark, Midnight, and Haze. Preference is saved.
+                Choose between Light, Dark, Midnight, Haze, and Latte. Preference is saved.
               </CardDescription>
             </CardHeader>
             <CardContent>
