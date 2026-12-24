@@ -8,10 +8,7 @@ import { WelcomeIntro } from "@/components/motion/welcome-intro";
 import { ToolTransitionLayer } from "@/components/motion/tool-transition-layer";
 import {
   DISCORD_COMPONENT_EMBED_JSON,
-  OG_IMAGE_ALT,
-  OG_IMAGE_HEIGHT,
-  OG_IMAGE_PATH,
-  OG_IMAGE_WIDTH,
+  OG_IMAGE,
   SITE_DESCRIPTION,
   SITE_NAME,
   SITE_URL,
@@ -45,28 +42,13 @@ export const metadata: Metadata = {
     description: SITE_DESCRIPTION,
     url: "/",
     locale: "en_US",
-    images: [
-      {
-        url: OG_IMAGE_PATH,
-        width: OG_IMAGE_WIDTH,
-        height: OG_IMAGE_HEIGHT,
-        alt: OG_IMAGE_ALT,
-        type: "image/png",
-      },
-    ],
+    images: [OG_IMAGE],
   },
   twitter: {
     card: "summary_large_image",
     title: SITE_NAME,
     description: SITE_DESCRIPTION,
-    images: [
-      {
-        url: OG_IMAGE_PATH,
-        width: OG_IMAGE_WIDTH,
-        height: OG_IMAGE_HEIGHT,
-        alt: OG_IMAGE_ALT,
-      },
-    ],
+    images: [OG_IMAGE],
   },
 };
 

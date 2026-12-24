@@ -10,7 +10,7 @@ A calm, modern workspace for everyday PDF and LaTeX jobs — split, merge, compr
 - **Markscheme** (`/markscheme`) — Cambridge-only question, mark and guidance extraction with TXT, Markdown, CSV, JSON and PDF exports.
 - **PDF → SVG** (`/convert`) — per-page vector export via PyMuPDF.
 - **Flatten** (`/flatten`) — vector text outlines or full-page raster at custom DPI.
-- **Compress** (`/compress`) — lossless structure optimization, selective JPEG/DPI/grayscale recompression or Ghostscript presets, with before/after size comparison and batch ZIP download.
+- **Compress** (`/compress`) — PDF Shrink engine with automatic per-file analysis and an auto-recommended preset (lossless, balanced, aggressive/Ghostscript or screen), editable JPEG quality/DPI/grayscale and metadata/attachment/linearize controls. Every queued PDF keeps its own settings and size delta, with explicit "Apply current to all" sync, original-kept fallback and batch ZIP download.
 - **Past Papers** (`/past-papers`) — fetch Cambridge IGCSE, O-Level and A-Level papers.
 
 ## Run locally

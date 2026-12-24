@@ -36,13 +36,27 @@ export const THEME_COLOR = "#6366F1";
 /** Discord wants a decimal 24-bit integer: 0x6366F1. */
 export const DISCORD_ACCENT_COLOR = 0x6366f1;
 
-export const OG_IMAGE_PATH = "/og-banner.png";
+/**
+ * Content hash of `public/og-banner.png`. Bump this whenever the banner image
+ * changes so Discord (and other unfurlers) fetch a fresh URL instead of a
+ * stale cached copy. The same version is used by metadata, the Component
+ * Embed media and `/opengraph-image`.
+ */
+export const OG_IMAGE_VERSION = "e8acf27092ef";
+export const OG_IMAGE_PATH = `/og-banner.png?v=${OG_IMAGE_VERSION}`;
 export const OG_IMAGE_WIDTH = 1200;
 export const OG_IMAGE_HEIGHT = 630;
 export const OG_IMAGE_ALT =
-  "PDF Tools & LaTeX — split, merge, compress, markscheme, SVG, flatten and LaTeX";
+  "PDF Tools & LaTeX — split, merge, compress (PDF Shrink), markscheme, SVG, flatten and LaTeX";
 
 export const OG_IMAGE_URL = `${SITE_URL}${OG_IMAGE_PATH}`;
+export const OG_IMAGE = {
+  url: OG_IMAGE_PATH,
+  width: OG_IMAGE_WIDTH,
+  height: OG_IMAGE_HEIGHT,
+  alt: OG_IMAGE_ALT,
+  type: "image/png",
+};
 
 /** 5 buttons max per action row (Discord Components V2). */
 const linkButton = (label: string, url: string) => ({

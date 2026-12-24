@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { spawn } from "child_process";
 import { promises as fs } from "fs";
 import path from "path";
 import os from "os";
 import { streamBinary } from "@/lib/http-stream";
+import { parseJsonFromStdout, runPython } from "@/lib/run-python";
 import {
   deletePdfBlob,
   PdfInputError,
@@ -161,7 +161,6 @@ export async function POST(req: NextRequest) {
     const outName = `${base}_shrunk.pdf`;
     const outputPath = path.join(workDir, outName);
     await fs.writeFile(inputPath, buffer);
-
     args[1] = inputPath;
     args[3] = outputPath;
 
@@ -276,87 +275,3 @@ export async function POST(req: NextRequest) {
   }
 }
 
-/** Python logging goes to stderr; stdout contains one JSON object. */
-function parseJsonFromStdout<T>(stdout: string): T | null {
-  const text = (stdout || "").trim();
-  if (!text) return null;
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    const start = text.indexOf("{");
-    const end = text.lastIndexOf("}");
-    if (start === -1 || end <= start) return null;
-    try {
-      return JSON.parse(text.slice(start, end + 1)) as T;
-    } catch {
-      return null;
-    }
-  }
-}
-
-function runPython(
-  args: string[],
-  timeoutMs: number
-): Promise<{ code: number | null; stdout: string; stderr: string; timedOut: boolean }> {
-  return new Promise((resolve) => {
-    const tryCmds =
-      process.platform === "win32"
-        ? ["python", "py", "python3"]
-        : ["python3", "python"];
-    let idx = 0;
-    let settled = false;
-
-    const finish = (r: { code: number | null; stdout: string; stderr: string; timedOut: boolean }) => {
-      if (settled) return;
-      settled = true;
-      resolve(r);
-    };
-
-    const attempt = () => {
-      if (idx >= tryCmds.length) {
-        finish({ code: 1, stdout: "", stderr: "Python not found on PATH.", timedOut: false });
-        return;
-      }
-      const cmd = tryCmds[idx++];
-      let stdout = "";
-      let stderr = "";
-      let timedOut = false;
-      let child;
-      try {
-        child = spawn(cmd, args, {
-          env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" },
-          windowsHide: true,
-        });
-      } catch {
-        attempt();
-        return;
-      }
-      const timer = setTimeout(() => {
-        timedOut = true;
-        try {
-          child.kill();
-        } catch {
-          // ignore
-        }
-        finish({ code: null, stdout, stderr, timedOut: true });
-      }, timeoutMs);
-
-      child.stdout.on("data", (d) => (stdout += d.toString("utf8")));
-      child.stderr.on("data", (d) => (stderr += d.toString("utf8")));
-
-      child.on("error", () => {
-        clearTimeout(timer);
-        if (!stdout && !stderr && !timedOut) {
-          attempt();
-        }
-      });
-
-      child.on("close", (code) => {
-        clearTimeout(timer);
-        if (timedOut) return;
-        finish({ code, stdout, stderr, timedOut: false });
-      });
-    };
-    attempt();
-  });
-}

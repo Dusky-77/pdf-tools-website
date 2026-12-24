@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   AlertCircle,
   CheckCircle2,
+  CopyCheck,
   Download,
   FileText,
   Gauge,
@@ -33,86 +34,65 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { cn, formatBytes } from "@/lib/utils";
 import { MAX_PDF_BYTES, postPdf } from "@/lib/upload-pdf";
+import {
+  DEFAULT_COMPRESS_SETTINGS,
+  DPI_PRESETS,
+  isAutoSettings,
+  isCompressProfile,
+  presetSettings,
+  PROFILES,
+  PROFILE_ORDER,
+  type CompressProfile,
+  type CompressSettings,
+} from "@/lib/compress-presets";
 
-type CompressProfile = "lossless" | "balanced" | "aggressive" | "screen" | "printer";
-
-type ProfilePreset = {
-  label: string;
-  badge?: string;
-  blurb: string;
-  jpegQuality: number | null;
-  maxDpi: number | null;
-  stripMetadata: boolean;
-  stripAttachments: boolean;
-  usesImages: boolean;
+type PdfAnalysis = {
+  bytes: number;
+  pages: number;
+  sampled_pages: number;
+  encrypted: boolean;
+  valid: boolean;
+  text_pages_ratio?: number;
+  chars_per_page?: number;
+  image_pages_ratio?: number;
+  scanned_ratio?: number;
+  raster_major_ratio?: number;
+  image_area_ratio?: number;
+  avg_max_image_coverage?: number;
+  dpi_median?: number;
+  dpi_p90?: number;
+  high_dpi_area_share?: number;
+  high_dpi_page_area?: number;
+  filter_area_share?: Record<string, number>;
+  filters?: Record<string, number>;
+  doc_type?: string;
+  recommended_profile?: CompressProfile | null;
+  reason?: string;
+  tags?: string[];
 };
 
-const PROFILES: Record<CompressProfile, ProfilePreset> = {
-  lossless: {
-    label: "Lossless",
-    badge: "Safe",
-    blurb: "Rebuilds object streams and Flate compression. No image recompression.",
-    jpegQuality: null,
-    maxDpi: null,
-    stripMetadata: false,
-    stripAttachments: false,
-    usesImages: false,
-  },
-  balanced: {
-    label: "Balanced",
-    badge: "Recommended",
-    blurb: "Structure pass plus JPEG q82 and a 150 DPI cap on oversized images.",
-    jpegQuality: 82,
-    maxDpi: 150,
-    stripMetadata: false,
-    stripAttachments: false,
-    usesImages: true,
-  },
-  aggressive: {
-    label: "Aggressive",
-    badge: "Smallest",
-    blurb: "Ghostscript /ebook pass plus structure; strips metadata and attachments.",
-    jpegQuality: 70,
-    maxDpi: 120,
-    stripMetadata: true,
-    stripAttachments: true,
-    usesImages: true,
-  },
-  screen: {
-    label: "Screen",
-    blurb: "Ghostscript /screen (~72 DPI) for on-screen reading; strips metadata.",
-    jpegQuality: 60,
-    maxDpi: 72,
-    stripMetadata: true,
-    stripAttachments: true,
-    usesImages: true,
-  },
-  printer: {
-    label: "Printer",
-    blurb: "Ghostscript /printer (~300 DPI) for print-quality shrink.",
-    jpegQuality: 85,
-    maxDpi: 300,
-    stripMetadata: false,
-    stripAttachments: false,
-    usesImages: true,
-  },
+type AnalyzeResponse = {
+  ok?: boolean;
+  analysis?: PdfAnalysis;
+  code?: string;
+  error?: string;
+  detail?: string;
 };
-
-const PROFILE_ORDER: CompressProfile[] = [
-  "lossless",
-  "balanced",
-  "aggressive",
-  "screen",
-  "printer",
-];
-
-const DPI_PRESETS = [72, 120, 150, 200, 300];
 
 type CompressItem = {
   id: string;
   file: File;
   status: "idle" | "processing" | "done" | "error";
   error?: string;
+  /** Per-file compression settings — never shared with another row. */
+  settings: CompressSettings;
+  /** True once the user manually changed a setting, so analysis won't overwrite it. */
+  settingsTouched: boolean;
+  analysis: PdfAnalysis | null;
+  analysisState: "idle" | "analyzing" | "ready" | "error";
+  analysisError?: string;
+  analysisCode?: string;
+  analysisFatal?: boolean;
   outputBlob?: Blob;
   outputName?: string;
   outputSize?: number;
@@ -122,62 +102,196 @@ type CompressItem = {
   imagesTouched?: number;
 };
 
+const FATAL_ANALYSIS_CODES = new Set(["BAD_PDF", "EMPTY_FILE", "NOT_PDF", "ENCRYPTED"]);
+const ENCRYPTED_MESSAGE =
+  "This PDF is password-protected. Remove the password before compressing.";
+
+function analysisErrorMessage(code: string | undefined, fallback: string | undefined): string {
+  switch (code) {
+    case "ENCRYPTED":
+      return ENCRYPTED_MESSAGE;
+    case "BAD_PDF":
+    case "NOT_PDF":
+      return "This doesn't look like a valid PDF — it may be corrupt.";
+    case "EMPTY_FILE":
+      return "This file is empty.";
+    case "ANALYSIS_TIMEOUT":
+      return "Analysis timed out, so Balanced will be used. You can still compress it.";
+    case "PYTHON_DEP_MISSING":
+      return "Auto-analysis is unavailable on the server (PyMuPDF missing). Balanced will be used.";
+    default:
+      return fallback || "Couldn't analyze this PDF. Balanced will be used as a safe default.";
+  }
+}
+
 export default function CompressPage() {
   const reduceMotion = useReducedMotion() ?? false;
   const [items, setItems] = useState<CompressItem[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [loading, setLoading] = useState(false);
   const [progressText, setProgressText] = useState("");
   const [progressPct, setProgressPct] = useState(0);
 
-  const [profile, setProfile] = useState<CompressProfile>("balanced");
-  const [jpegQuality, setJpegQuality] = useState<number | null>(
-    PROFILES.balanced.jpegQuality
-  );
-  const [maxDpi, setMaxDpi] = useState<number | null>(PROFILES.balanced.maxDpi);
-  const [grayscale, setGrayscale] = useState(false);
-  const [stripMetadata, setStripMetadata] = useState(false);
-  const [stripAttachments, setStripAttachments] = useState(false);
-  const [linearize, setLinearize] = useState(false);
+  // Used only when the queue is empty; each added PDF gets its own copy.
+  const [defaultSettings, setDefaultSettings] = useState<CompressSettings>(() => ({
+    ...DEFAULT_COMPRESS_SETTINGS,
+  }));
 
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
 
-  const preset = PROFILES[profile];
+  const activeItem = items.find((it) => it.id === activeId) ?? null;
+  const currentSettings = activeItem ? activeItem.settings : defaultSettings;
+  const preset = PROFILES[currentSettings.profile];
 
-  const onFiles = useCallback((fileList: FileList | File[]) => {
-    const incoming = Array.from(fileList);
-    if (incoming.length === 0) return;
+  const activeRecommended = isCompressProfile(activeItem?.analysis?.recommended_profile)
+    ? (activeItem?.analysis?.recommended_profile as CompressProfile)
+    : null;
+  const activeIsAuto = isAutoSettings(currentSettings, activeRecommended);
+  const runnableItems = items.filter((it) => !it.analysisFatal);
+  const autoCount = items.filter(
+    (it) =>
+      it.analysisState === "ready" &&
+      !it.analysisFatal &&
+      isAutoSettings(it.settings, it.analysis?.recommended_profile)
+  ).length;
 
-    const valid: CompressItem[] = [];
-    for (const f of incoming) {
-      if (!f.type.includes("pdf") && !f.name.toLowerCase().endsWith(".pdf")) {
-        toast.error(`Skipped "${f.name}": not a PDF file`);
-        continue;
+  const analyzeAdded = useCallback(async (item: CompressItem) => {
+    try {
+      const res = await postPdf("/api/pdf-compress/analyze", item.file);
+      const data = (await res.json().catch(() => null)) as AnalyzeResponse | null;
+
+      if (!res.ok || !data?.ok || !data.analysis) {
+        const code = data?.code;
+        const fatal = Boolean(code && FATAL_ANALYSIS_CODES.has(code));
+        const friendly = analysisErrorMessage(code, data?.error);
+        setItems((prev) =>
+          prev.map((it) =>
+            it.id === item.id
+              ? {
+                  ...it,
+                  analysisState: "error",
+                  analysisCode: code,
+                  analysisError: friendly,
+                  analysisFatal: fatal,
+                  status: fatal ? "error" : it.status,
+                  error: fatal ? friendly : it.error,
+                }
+              : it
+          )
+        );
+        if (fatal) {
+          toast.error(`Cannot compress "${item.file.name}"`, { description: friendly });
+        }
+        return;
       }
-      if (f.size === 0) {
-        toast.error(`Skipped "${f.name}": file is empty`);
-        continue;
+
+      const analysis = data.analysis;
+      const rec = isCompressProfile(analysis.recommended_profile)
+        ? analysis.recommended_profile
+        : null;
+      const encrypted =
+        Boolean(analysis.encrypted) ||
+        (!rec && /password/i.test(analysis.reason || ""));
+
+      setItems((prev) =>
+        prev.map((it) => {
+          if (it.id !== item.id) return it;
+          if (encrypted) {
+            const msg = analysis.reason || ENCRYPTED_MESSAGE;
+            return {
+              ...it,
+              analysis,
+              analysisState: "ready",
+              analysisFatal: true,
+              analysisError: msg,
+              status: "error",
+              error: msg,
+            };
+          }
+          // Only auto-apply while the user has not manually tuned this file.
+          const nextSettings =
+            !it.settingsTouched && rec ? presetSettings(rec) : it.settings;
+          return {
+            ...it,
+            analysis,
+            analysisState: "ready",
+            analysisFatal: false,
+            analysisError: undefined,
+            settings: nextSettings,
+          };
+        })
+      );
+      if (encrypted) {
+        toast.error(`Cannot compress "${item.file.name}"`, {
+          description: analysis.reason || ENCRYPTED_MESSAGE,
+        });
       }
-      if (f.size > MAX_PDF_BYTES) {
-        toast.error(`Skipped "${f.name}": max 200 MB`);
-        continue;
-      }
-      valid.push({
-        id: crypto.randomUUID(),
-        file: f,
-        status: "idle",
-      });
+    } catch (err) {
+      console.error(err);
+      const friendly =
+        "Couldn't auto-analyze this PDF (network or server error). Balanced will be used as a safe default.";
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === item.id
+            ? {
+                ...it,
+                analysisState: "error",
+                analysisError: friendly,
+                analysisFatal: false,
+              }
+            : it
+        )
+      );
     }
-
-    if (valid.length === 0) return;
-    setItems((prev) => [...prev, ...valid]);
-    toast.success(
-      valid.length === 1
-        ? `Added: ${valid[0].file.name}`
-        : `Added ${valid.length} PDFs`
-    );
   }, []);
+
+  const onFiles = useCallback(
+    (fileList: FileList | File[]) => {
+      const incoming = Array.from(fileList);
+      if (incoming.length === 0 || loading) return;
+
+      const defaultTouched = !isAutoSettings(defaultSettings, "balanced");
+      const valid: CompressItem[] = [];
+      for (const f of incoming) {
+        if (!f.type.includes("pdf") && !f.name.toLowerCase().endsWith(".pdf")) {
+          toast.error(`Skipped "${f.name}": not a PDF file`);
+          continue;
+        }
+        if (f.size === 0) {
+          toast.error(`Skipped "${f.name}": file is empty`);
+          continue;
+        }
+        if (f.size > MAX_PDF_BYTES) {
+          toast.error(`Skipped "${f.name}": max 200 MB`);
+          continue;
+        }
+        valid.push({
+          id: crypto.randomUUID(),
+          file: f,
+          status: "idle",
+          settings: { ...defaultSettings },
+          settingsTouched: defaultTouched,
+          analysis: null,
+          analysisState: "analyzing",
+        });
+      }
+
+      if (valid.length === 0) return;
+      setItems((prev) => [...prev, ...valid]);
+      setActiveId((prev) => prev ?? valid[0].id);
+      toast.success(
+        valid.length === 1
+          ? `Added: ${valid[0].file.name}`
+          : `Added ${valid.length} PDFs`
+      );
+      for (const item of valid) {
+        void analyzeAdded(item);
+      }
+    },
+    [analyzeAdded, defaultSettings, loading]
+  );
 
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -186,37 +300,86 @@ export default function CompressPage() {
     if (e.dataTransfer.files?.length) onFiles(e.dataTransfer.files);
   };
 
+  const selectItem = (id: string) => {
+    if (loading) return;
+    setActiveId(id);
+  };
+
   const removeItem = (id: string) => {
     if (loading) return;
-    setItems((prev) => prev.filter((it) => it.id !== id));
+    const next = items.filter((it) => it.id !== id);
+    setItems(next);
+    if (activeId === id) setActiveId(next[0]?.id ?? null);
   };
 
   const clearAll = () => {
     if (loading) return;
     setItems([]);
+    setActiveId(null);
+  };
+
+  const replaceSettings = (next: CompressSettings, touched: boolean) => {
+    if (loading) return;
+    if (!activeItem) {
+      setDefaultSettings(next);
+      return;
+    }
+    const targetId = activeItem.id;
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === targetId
+          ? { ...it, settings: next, settingsTouched: touched }
+          : it
+      )
+    );
+  };
+
+  const updateSettings = (patch: Partial<CompressSettings>) => {
+    replaceSettings({ ...currentSettings, ...patch }, true);
   };
 
   const applyProfile = (next: CompressProfile) => {
-    if (loading) return;
-    const nextPreset = PROFILES[next];
-    setProfile(next);
-    setJpegQuality(nextPreset.jpegQuality);
-    setMaxDpi(nextPreset.maxDpi);
-    setGrayscale(false);
-    setStripMetadata(nextPreset.stripMetadata);
-    setStripAttachments(nextPreset.stripAttachments);
+    replaceSettings(presetSettings(next), true);
+  };
+
+  const useAutoRecommendation = () => {
+    if (!activeItem || !activeRecommended) return;
+    replaceSettings(presetSettings(activeRecommended), false);
+    toast.success(
+      `Using auto-recommended ${PROFILES[activeRecommended].label} for ${activeItem.file.name}`
+    );
+  };
+
+  const applyCurrentToAll = () => {
+    if (loading || items.length < 2) return;
+    const next = { ...currentSettings };
+    setItems((prev) =>
+      prev.map((it) => ({
+        ...it,
+        settings: { ...next },
+        settingsTouched: true,
+      }))
+    );
+    toast.success(
+      `Applied ${PROFILES[next.profile].label} settings to all ${items.length} PDFs`
+    );
   };
 
   const runCompress = async () => {
-    if (items.length === 0 || loading) return;
+    const runnable = items.filter((it) => !it.analysisFatal);
+    if (runnable.length === 0 || loading) return;
     setLoading(true);
     setProgressPct(4);
-    const snapshot = [...items];
+    // Snapshot each PDF's own settings so switching/editing mid-run cannot leak.
+    const snapshot = runnable.map((it) => ({
+      item: it,
+      settings: { ...it.settings },
+    }));
     let doneCount = 0;
 
     try {
       for (let i = 0; i < snapshot.length; i++) {
-        const current = snapshot[i];
+        const { item: current, settings: runSettings } = snapshot[i];
         setProgressText(
           snapshot.length > 1
             ? `Compressing ${i + 1}/${snapshot.length}…`
@@ -233,14 +396,18 @@ export default function CompressPage() {
 
         try {
           const fields: Record<string, string> = {
-            profile,
-            grayscale: grayscale ? "true" : "false",
-            stripMetadata: stripMetadata ? "true" : "false",
-            stripAttachments: stripAttachments ? "true" : "false",
-            linearize: linearize ? "true" : "false",
+            profile: runSettings.profile,
+            grayscale: runSettings.grayscale ? "true" : "false",
+            stripMetadata: runSettings.stripMetadata ? "true" : "false",
+            stripAttachments: runSettings.stripAttachments ? "true" : "false",
+            linearize: runSettings.linearize ? "true" : "false",
           };
-          if (jpegQuality !== null) fields.jpegQuality = String(jpegQuality);
-          if (maxDpi !== null) fields.maxDpi = String(maxDpi);
+          if (runSettings.jpegQuality !== null) {
+            fields.jpegQuality = String(runSettings.jpegQuality);
+          }
+          if (runSettings.maxDpi !== null) {
+            fields.maxDpi = String(runSettings.maxDpi);
+          }
 
           const res = await postPdf("/api/pdf-compress", current.file, fields);
           const contentType = res.headers.get("content-type") || "";
@@ -290,7 +457,7 @@ export default function CompressPage() {
                       outputName: outName,
                       outputSize: outSize,
                       reverted,
-                      profileUsed: profile,
+                      profileUsed: runSettings.profile,
                       gsUsed,
                       imagesTouched,
                       error: undefined,
@@ -313,7 +480,9 @@ export default function CompressPage() {
           toast.error(`Failed: ${current.file.name}`, { description: msg });
         }
 
-        setProgressPct(Math.min(96, 6 + Math.round(((i + 1) / snapshot.length) * 90)));
+        setProgressPct(
+          Math.min(96, 6 + Math.round(((i + 1) / snapshot.length) * 90))
+        );
       }
 
       if (doneCount > 0) {
@@ -380,18 +549,20 @@ export default function CompressPage() {
       <motion.div
         initial={reduceMotion ? false : { opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={reduceMotion ? { duration: 0 } : { duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        transition={
+          reduceMotion ? { duration: 0 } : { duration: 0.35, ease: [0.22, 1, 0.36, 1] }
+        }
         className="mb-6"
       >
         <h1 className="flex items-center gap-2.5 text-3xl font-bold tracking-tight">
           <PdfShrinkIcon className="h-7 w-7 text-primary" />
           Compress PDF
         </h1>
-        <p className="mt-2 max-w-2xl text-muted-foreground">
-          Shrink PDFs with lossless structure optimization, selective JPEG/DPI
-          recompression, or Ghostscript presets. See the before/after size delta
-          for every file — if compression cannot make a file smaller, the
-          original is kept.
+        <p className="mt-2 max-w-3xl text-muted-foreground">
+          Add PDFs and each file is analyzed to auto-pick a safe profile — then
+          tune any file individually. Every PDF keeps its own settings, and the
+          before/after size delta is shown for each one. If compression cannot
+          make a file smaller, the original is kept.
         </p>
       </motion.div>
 
@@ -430,7 +601,8 @@ export default function CompressPage() {
               </div>
               <p className="font-medium">Drop one or more PDFs to compress</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Batch upload supported — up to 200 MB per file
+                Batch upload supported — up to 200 MB per file. Each PDF is
+                analyzed automatically.
               </p>
               <Button
                 className="mt-4"
@@ -454,13 +626,17 @@ export default function CompressPage() {
                 dragOver && "border-primary bg-primary/5"
               )}
             >
-              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 pb-3">
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 p-4 pb-3 sm:p-6 sm:pb-3">
                 <div>
                   <CardTitle className="text-base">
                     {items.length} PDF{items.length > 1 ? "s" : ""} queued
                   </CardTitle>
                   <CardDescription>
-                    Drop more PDFs here or click Add PDFs.
+                    Select any PDF to edit its own settings
+                    {items.length > 0
+                      ? ` · ${autoCount} auto-recommended`
+                      : ""}
+                    . Drop more PDFs here or click Add PDFs.
                   </CardDescription>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -484,8 +660,9 @@ export default function CompressPage() {
                   </Button>
                 </div>
               </CardHeader>
-              <CardContent className="space-y-2.5">
+              <CardContent className="space-y-2.5 p-4 pt-0 sm:p-6 sm:pt-0">
                 {items.map((item) => {
+                  const active = item.id === activeItem?.id;
                   const savedPct =
                     item.outputSize !== undefined && item.file.size > 0
                       ? Math.max(
@@ -493,29 +670,68 @@ export default function CompressPage() {
                           Math.round((1 - item.outputSize / item.file.size) * 100)
                         )
                       : null;
+                  const rec = isCompressProfile(item.analysis?.recommended_profile)
+                    ? (item.analysis?.recommended_profile as CompressProfile)
+                    : null;
+                  const rowIsAuto =
+                    item.analysisState === "ready" &&
+                    !item.analysisFatal &&
+                    isAutoSettings(item.settings, rec);
 
                   return (
                     <div
                       key={item.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/50 bg-muted/20 px-4 py-3"
+                      onClick={() => selectItem(item.id)}
+                      className={cn(
+                        "flex flex-col gap-3 rounded-2xl border px-3 py-3 transition-colors sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4",
+                        active
+                          ? "border-primary/60 bg-primary/[0.06] shadow-sm"
+                          : "border-border/50 bg-muted/20 hover:border-primary/30 hover:bg-muted/30",
+                        loading ? "cursor-default" : "cursor-pointer"
+                      )}
                     >
-                      <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
-                          {item.status === "processing" ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          selectItem(item.id);
+                        }}
+                        aria-pressed={active}
+                        aria-label={`Edit settings for ${item.file.name}`}
+                        className="flex w-full min-w-0 flex-1 items-center gap-2.5 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:w-auto sm:gap-3"
+                      >
+                        <div
+                          className={cn(
+                            "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-10 sm:w-10",
+                            item.analysisFatal
+                              ? "bg-destructive/10 text-destructive"
+                              : active
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-primary/12 text-primary"
+                          )}
+                        >
+                          {item.status === "processing" || item.analysisState === "analyzing" ? (
                             <Loader2 className="h-5 w-5 animate-spin" />
                           ) : item.status === "error" ? (
-                            <AlertCircle className="h-5 w-5 text-destructive" />
+                            <AlertCircle className="h-5 w-5" />
                           ) : item.status === "done" ? (
-                            <CheckCircle2 className="h-5 w-5 text-primary" />
+                            <CheckCircle2 className="h-5 w-5" />
                           ) : (
                             <FileText className="h-5 w-5" />
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">
-                            {item.file.name}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="break-all text-sm font-medium sm:truncate">
+                              {item.file.name}
+                            </p>
+                            {active && (
+                              <span className="rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-primary-foreground">
+                                Editing
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
                             <span>{formatBytes(item.file.size)}</span>
                             {item.status === "processing" && (
                               <span>→ Compressing…</span>
@@ -560,16 +776,63 @@ export default function CompressPage() {
                                   ) : null}
                                 </>
                               )}
-                            {item.status === "error" && (
+                            {item.status === "error" && !item.analysisFatal && (
                               <span className="text-destructive">
                                 — {item.error || "Failed"}
                               </span>
                             )}
                           </div>
-                        </div>
-                      </div>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
+                          {/* Auto-analysis indicator + why */}
+                          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+                            {item.analysisState === "analyzing" && (
+                              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                                Analyzing structure…
+                              </span>
+                            )}
+                            {item.analysisState === "ready" && item.analysisFatal && (
+                              <span className="text-destructive">
+                                {item.analysisError || ENCRYPTED_MESSAGE}
+                              </span>
+                            )}
+                            {item.analysisState === "ready" && !item.analysisFatal && (
+                              <>
+                                {rowIsAuto ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/12 px-2 py-0.5 font-semibold text-primary">
+                                    <Sparkles className="h-3 w-3" />
+                                    Auto-recommended:{" "}
+                                    {rec ? PROFILES[rec].label : "Balanced"}
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 font-medium text-secondary-foreground">
+                                    <SlidersHorizontal className="h-3 w-3" />
+                                    Manual:{" "}
+                                    {PROFILES[item.settings.profile].label}
+                                  </span>
+                                )}
+                                {item.analysis?.tags &&
+                                  item.analysis.tags.length > 0 && (
+                                    <span className="max-w-full truncate text-muted-foreground">
+                                      {item.analysis.tags.slice(0, 3).join(" · ")}
+                                    </span>
+                                  )}
+                              </>
+                            )}
+                            {item.analysisState === "error" &&
+                              item.analysisError && (
+                                <span className="text-destructive">
+                                  {item.analysisError}
+                                </span>
+                              )}
+                          </div>
+                        </div>
+                      </button>
+
+                      <div
+                        className="flex shrink-0 items-center gap-1.5 self-end sm:self-auto"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         {item.status === "done" && item.outputBlob && (
                           <Button
                             variant="outline"
@@ -646,24 +909,142 @@ export default function CompressPage() {
           </AnimatePresence>
         </div>
 
-        {/* Side options */}
+        {/* Side options — bound to the active PDF's own settings */}
         <aside className="w-full shrink-0 space-y-4 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:w-80 lg:overflow-y-auto lg:overscroll-contain lg:pr-1 lg:[scrollbar-width:thin] xl:w-96">
           <Card>
-            <CardHeader>
+            <CardHeader className="p-4 sm:p-6">
               <CardTitle className="flex items-center gap-2 text-base">
                 <SlidersHorizontal className="h-4 w-4 text-primary" />
-                Compression Profile
+                Compression Settings
               </CardTitle>
               <CardDescription>
-                Powered by the pdfshrink engine (qpdf/pikepdf + Pillow +
-                optional Ghostscript).
+                {activeItem ? (
+                  <>
+                    Editing{" "}
+                    <span className="break-all font-medium text-foreground">
+                      {activeItem.file.name}
+                    </span>{" "}
+                    — saved to this file only.
+                  </>
+                ) : (
+                  "Defaults for the next PDF you add."
+                )}
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid gap-2">
+            <CardContent className="space-y-4 p-4 pt-0 sm:p-6 sm:pt-0">
+              {!activeItem && (
+                <div className="rounded-2xl border border-dashed border-border/70 bg-muted/20 p-3.5 text-xs leading-relaxed text-muted-foreground">
+                  <Sparkles className="mr-1 inline h-3.5 w-3.5 text-primary" />
+                  Add a PDF and it is analyzed automatically to recommend the
+                  best profile for that file. You can change anything after.
+                </div>
+              )}
+
+              {activeItem && (
+                <div
+                  className={cn(
+                    "rounded-2xl border p-3.5 text-xs",
+                    activeItem.analysisFatal
+                      ? "border-destructive/30 bg-destructive/5"
+                      : "border-primary/25 bg-primary/5"
+                  )}
+                >
+                  {activeItem.analysisState === "analyzing" ? (
+                    <div className="flex items-center gap-2 text-muted-foreground">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                      <span>
+                        Analyzing{" "}
+                        <span className="break-all font-medium text-foreground">
+                          {activeItem.file.name}
+                        </span>
+                        …
+                      </span>
+                    </div>
+                  ) : activeItem.analysisFatal ? (
+                    <div className="space-y-1.5">
+                      <p className="flex items-center gap-1.5 font-semibold text-destructive">
+                        <AlertCircle className="h-3.5 w-3.5" />
+                        Can&apos;t compress this PDF
+                      </p>
+                      <p className="leading-relaxed text-muted-foreground">
+                        {activeItem.analysisError ||
+                          "The file could not be analyzed."}{" "}
+                        Remove it from the queue and add a valid, unencrypted
+                        PDF.
+                      </p>
+                    </div>
+                  ) : activeRecommended ? (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="flex items-center gap-1.5 font-semibold">
+                          <Sparkles className="h-3.5 w-3.5 text-primary" />
+                          {activeIsAuto
+                            ? "Auto-recommended"
+                            : "Auto suggestion"}
+                        </p>
+                        <span className="rounded-full bg-primary/15 px-2 py-0.5 font-semibold text-primary">
+                          {PROFILES[activeRecommended].label}
+                        </span>
+                      </div>
+                      <p className="leading-relaxed text-muted-foreground">
+                        {activeItem.analysis?.reason}
+                      </p>
+                      {activeItem.analysis?.tags &&
+                        activeItem.analysis.tags.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {activeItem.analysis.tags.map((tag) => (
+                              <span
+                                key={tag}
+                                className="rounded-full bg-background/70 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                              >
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      {activeIsAuto ? (
+                        <p className="text-[11px] text-muted-foreground">
+                          You can still override any control below — changes
+                          stay with this file.
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5 pt-0.5">
+                          <p className="text-[11px] font-medium text-foreground">
+                            Manual override active for this file.
+                          </p>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 w-full"
+                            disabled={loading}
+                            onClick={useAutoRecommendation}
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            Use auto-recommended ({PROFILES[activeRecommended].label})
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <p className="flex items-center gap-1.5 font-semibold">
+                        <Sparkles className="h-3.5 w-3.5 text-primary" />
+                        Auto-analysis unavailable
+                      </p>
+                      <p className="leading-relaxed text-muted-foreground">
+                        {activeItem.analysisError ||
+                          "Balanced is used as a safe default. You can still pick any profile below."}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="grid gap-2" role="group" aria-label="Compression profile preset">
                 {PROFILE_ORDER.map((key) => {
                   const p = PROFILES[key];
-                  const active = profile === key;
+                  const active = currentSettings.profile === key;
                   return (
                     <button
                       key={key}
@@ -713,7 +1094,7 @@ export default function CompressPage() {
                         JPEG quality
                       </label>
                       <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-primary">
-                        {jpegQuality ?? "—"}
+                        {currentSettings.jpegQuality ?? "—"}
                       </span>
                     </div>
                     <input
@@ -722,15 +1103,17 @@ export default function CompressPage() {
                       min={40}
                       max={95}
                       step={1}
-                      value={jpegQuality ?? 82}
-                      disabled={loading || jpegQuality === null}
+                      value={currentSettings.jpegQuality ?? 82}
+                      disabled={loading || currentSettings.jpegQuality === null}
                       onChange={(e) => {
                         const value = Number(e.target.value);
                         if (Number.isFinite(value)) {
-                          setJpegQuality(Math.min(95, Math.max(40, Math.round(value))));
+                          updateSettings({
+                            jpegQuality: Math.min(95, Math.max(40, Math.round(value))),
+                          });
                         }
                       }}
-                      aria-valuetext={`${jpegQuality ?? 82} JPEG quality`}
+                      aria-valuetext={`${currentSettings.jpegQuality ?? 82} JPEG quality`}
                       className="mt-2 h-1.5 w-full cursor-pointer accent-[rgb(var(--primary))] disabled:cursor-not-allowed disabled:opacity-50"
                     />
                     <p className="mt-1.5 text-[11px] text-muted-foreground">
@@ -745,7 +1128,7 @@ export default function CompressPage() {
                         Max image DPI
                       </span>
                       <span className="text-xs font-semibold tabular-nums text-primary">
-                        {maxDpi ?? "—"}
+                        {currentSettings.maxDpi ?? "—"}
                       </span>
                     </div>
                     <div
@@ -758,11 +1141,11 @@ export default function CompressPage() {
                           key={dpiPreset}
                           type="button"
                           disabled={loading}
-                          onClick={() => setMaxDpi(dpiPreset)}
-                          aria-pressed={maxDpi === dpiPreset}
+                          onClick={() => updateSettings({ maxDpi: dpiPreset })}
+                          aria-pressed={currentSettings.maxDpi === dpiPreset}
                           className={cn(
                             "rounded-xl px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-60",
-                            maxDpi === dpiPreset
+                            currentSettings.maxDpi === dpiPreset
                               ? "bg-primary text-primary-foreground"
                               : "border border-border/60 bg-background text-muted-foreground hover:text-foreground"
                           )}
@@ -794,8 +1177,8 @@ export default function CompressPage() {
                     </p>
                   </div>
                   <Switch
-                    checked={grayscale}
-                    onCheckedChange={setGrayscale}
+                    checked={currentSettings.grayscale}
+                    onCheckedChange={(checked) => updateSettings({ grayscale: checked })}
                     disabled={loading || !preset.usesImages}
                     aria-label="Convert images to grayscale"
                   />
@@ -809,8 +1192,8 @@ export default function CompressPage() {
                     </p>
                   </div>
                   <Switch
-                    checked={stripMetadata}
-                    onCheckedChange={setStripMetadata}
+                    checked={currentSettings.stripMetadata}
+                    onCheckedChange={(checked) => updateSettings({ stripMetadata: checked })}
                     disabled={loading}
                     aria-label="Strip PDF metadata"
                   />
@@ -824,8 +1207,10 @@ export default function CompressPage() {
                     </p>
                   </div>
                   <Switch
-                    checked={stripAttachments}
-                    onCheckedChange={setStripAttachments}
+                    checked={currentSettings.stripAttachments}
+                    onCheckedChange={(checked) =>
+                      updateSettings({ stripAttachments: checked })
+                    }
                     disabled={loading}
                     aria-label="Strip PDF attachments"
                   />
@@ -840,19 +1225,37 @@ export default function CompressPage() {
                     </p>
                   </div>
                   <Switch
-                    checked={linearize}
-                    onCheckedChange={setLinearize}
+                    checked={currentSettings.linearize}
+                    onCheckedChange={(checked) => updateSettings({ linearize: checked })}
                     disabled={loading}
                     aria-label="Linearize PDF for fast web view"
                   />
                 </div>
               </div>
 
+              <div className="space-y-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  disabled={loading || items.length < 2}
+                  onClick={applyCurrentToAll}
+                >
+                  <CopyCheck className="h-3.5 w-3.5" />
+                  Apply current settings to all ({items.length})
+                </Button>
+                <p className="text-center text-[11px] text-muted-foreground">
+                  Batch runs use each PDF&apos;s own saved settings unless you sync
+                  them.
+                </p>
+              </div>
+
               <Button
                 className="w-full gap-2"
                 size="lg"
                 variant="glow"
-                disabled={items.length === 0 || loading}
+                disabled={items.length === 0 || loading || runnableItems.length === 0}
                 onClick={runCompress}
               >
                 {loading ? (
@@ -863,9 +1266,11 @@ export default function CompressPage() {
                 ) : (
                   <>
                     <Sparkles className="h-4 w-4" />
-                    {items.length > 1
-                      ? `Compress ${items.length} PDFs`
-                      : "Compress PDF"}
+                    {runnableItems.length === 0
+                      ? "Nothing to compress"
+                      : runnableItems.length > 1
+                        ? `Compress ${runnableItems.length} PDFs`
+                        : "Compress PDF"}
                   </>
                 )}
               </Button>
@@ -890,6 +1295,11 @@ export default function CompressPage() {
                   />
                 </div>
               )}
+
+              <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
+                Powered by the pdfshrink engine (qpdf/pikepdf + Pillow + optional
+                Ghostscript).
+              </p>
             </CardContent>
           </Card>
         </aside>
