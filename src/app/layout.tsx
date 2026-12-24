@@ -92,11 +92,8 @@ export default function RootLayout({
           <WelcomeIntro />
           <Toaster
             position="bottom-right"
-            richColors
             closeButton
-            toastOptions={{
-              className: "rounded-2xl border border-border/60 shadow-xl",
-            }}
+            mobileOffset={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom))" }}
           />
         </ThemeProvider>
         <Analytics />

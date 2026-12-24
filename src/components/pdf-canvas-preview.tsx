@@ -125,7 +125,7 @@ function PdfPageView({
       style={{ width, height }}
     >
       {!rendered && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-100 text-slate-400">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted text-muted-foreground/70">
           {failed ? (
             <>
               <FileWarning className="h-5 w-5" />
@@ -360,7 +360,7 @@ export function PdfCanvasPreview({
       >
         {error ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
-            <FileWarning className="h-6 w-6 text-amber-500" />
+            <FileWarning className="h-6 w-6 text-warning" />
             <p className="max-w-xs">{error}</p>
           </div>
         ) : doc && numPages > 0 ? (

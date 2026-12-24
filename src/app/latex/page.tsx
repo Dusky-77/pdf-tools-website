@@ -225,7 +225,7 @@ function StatusBadge({
   }
   if (result.status === "errors") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning/10 px-2.5 py-1 text-xs font-medium text-warning">
         <AlertTriangle className="h-3.5 w-3.5" />
         PDF with errors
       </span>
@@ -233,14 +233,14 @@ function StatusBadge({
   }
   if (result.status === "warnings") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-600 dark:text-sky-400">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-info/30 bg-info/10 px-2.5 py-1 text-xs font-medium text-info">
         <AlertTriangle className="h-3.5 w-3.5" />
         Compiled with warnings
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
       <CheckCircle2 className="h-3.5 w-3.5" />
       Compiled
     </span>
@@ -263,7 +263,7 @@ function DiagnosticRow({
           item.line
             ? isError
               ? "bg-destructive/15 text-destructive"
-              : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+              : "bg-warning/15 text-warning"
             : "bg-muted text-muted-foreground"
         )}
       >
@@ -290,7 +290,7 @@ function DiagnosticRow({
           "flex w-full items-start gap-2 rounded-lg border px-2 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           isError
             ? "border-destructive/20 bg-destructive/5 hover:bg-destructive/10"
-            : "border-amber-500/20 bg-amber-500/5 hover:bg-amber-500/10"
+            : "border-warning/20 bg-warning/5 hover:bg-warning/10"
         )}
       >
         {content}
@@ -303,7 +303,7 @@ function DiagnosticRow({
         "flex items-start gap-2 rounded-lg border px-2 py-1.5",
         isError
           ? "border-destructive/20 bg-destructive/5"
-          : "border-amber-500/20 bg-amber-500/5"
+          : "border-warning/20 bg-warning/5"
       )}
     >
       {content}
@@ -1134,7 +1134,7 @@ export default function LatexPage() {
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-base">
-                  <AlertTriangle className="h-4 w-4 text-amber-500" />
+                  <AlertTriangle className="h-4 w-4 text-warning" />
                   Diagnostics
                 </CardTitle>
                 <CardDescription>
@@ -1163,7 +1163,7 @@ export default function LatexPage() {
                       type="button"
                       onClick={() => setWarningsOpen((open) => !open)}
                       aria-expanded={warningsOpen}
-                      className="flex w-full cursor-pointer items-center gap-1 rounded-md py-0.5 text-left text-xs font-semibold uppercase tracking-wide text-amber-600 transition-colors hover:text-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-amber-400"
+                      className="flex w-full cursor-pointer items-center gap-1 rounded-md py-0.5 text-left text-xs font-semibold uppercase tracking-wide text-warning transition-colors hover:text-warning/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <ChevronDown
                         className={cn(
@@ -1331,7 +1331,7 @@ export default function LatexPage() {
                   "flex items-start gap-2 border-t px-4 py-3 text-xs",
                   result.status === "success" || result.status === "warnings"
                     ? "border-border/50 bg-muted/20 text-muted-foreground"
-                    : "border-amber-500/25 bg-amber-500/5 text-amber-700 dark:text-amber-300"
+                    : "border-warning/25 bg-warning/5 text-warning"
                 )}
               >
                 <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />

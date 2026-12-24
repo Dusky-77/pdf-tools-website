@@ -159,7 +159,7 @@ function RunStatusPill({ state }: { state: RunState }) {
   }
   if (state === "done") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
         <CheckCircle2 className="h-3.5 w-3.5" />
         Finished
       </span>
@@ -167,7 +167,7 @@ function RunStatusPill({ state }: { state: RunState }) {
   }
   if (state === "cancelled") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning/10 px-2.5 py-1 text-xs font-medium text-warning">
         <Square className="h-3 w-3" />
         Stopped
       </span>
@@ -194,7 +194,7 @@ function JobStatusIcon({ status }: { status: JobStatus }) {
     return <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />;
   }
   if (status === "done") {
-    return <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />;
+    return <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />;
   }
   if (status === "empty") {
     return <Info className="h-4 w-4 shrink-0 text-muted-foreground" />;
@@ -1315,7 +1315,7 @@ export default function PastPapersPage() {
                 </p>
               )}
               {!tooManySessions && largeBatch && (
-                <p className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+                <p className="mt-3 flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-xs leading-relaxed text-warning">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <span>
                     Large batch: roughly {estimateLow}–{estimateHigh} minutes and{" "}
@@ -1620,10 +1620,10 @@ export default function PastPapersPage() {
                   >
                     <div
                       ref={logPanelRef}
-                      className="scroll-panel h-56 overflow-y-auto overscroll-contain bg-[#0b1220] px-3 py-2.5 font-mono text-[11px] leading-relaxed text-slate-200"
+                      className="scroll-panel console-log h-56 overflow-y-auto overscroll-contain px-3 py-2.5 font-mono text-[11px] leading-relaxed"
                     >
                       {logs.length === 0 ? (
-                        <p className="text-slate-400">
+                        <p className="console-muted">
                           {busy
                             ? "Waiting for the fetcher to report…"
                             : "No activity yet. Log lines from the fetcher will stream here while it runs."}
@@ -1728,7 +1728,7 @@ export default function PastPapersPage() {
                       </div>
                     )}
                     {(runState === "cancelled" || runState === "error") && (
-                      <p className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
+                      <p className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed text-warning">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
                           Partial batch: yearly merges are only built after every

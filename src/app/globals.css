@@ -9,10 +9,31 @@
   --radius: 1.25rem;
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  /* Source-file accents for the merge workspace (defaults = Tailwind 500/600). */
+  --source-1: 14 165 233; /* sky-500 */
+  --source-1-fg: 255 255 255;
+  --source-2: 124 58 237; /* violet-600 */
+  --source-2-fg: 255 255 255;
+  --source-3: 5 150 105; /* emerald-600 */
+  --source-3-fg: 255 255 255;
+  --source-4: 217 119 6; /* amber-600 */
+  --source-4-fg: 255 255 255;
+  --source-5: 225 29 72; /* rose-600 */
+  --source-5-fg: 255 255 255;
+  --source-6: 14 116 144; /* cyan-700 */
+  --source-6-fg: 255 255 255;
+  --source-7: 234 88 12; /* orange-600 */
+  --source-7-fg: 255 255 255;
+  --source-8: 192 38 211; /* fuchsia-600 */
+  --source-8-fg: 255 255 255;
 }
 
+/* Theme tokens are scoped to <html> so unrelated elements that carry their own
+   data-theme (notably Sonner's toaster, which uses data-theme="light|dark")
+   never get the app palette reset on top of them. */
 :root,
-[data-theme="light"] {
+html[data-theme="light"] {
   --background: 250 250 252;
   --foreground: 24 24 27;
   --card: 255 255 255;
@@ -34,13 +55,17 @@
   --input: 228 228 231;
   --ring: 99 102 241;
   --glow: 99 102 241;
+  --success: 6 95 70;
+  --warning: 146 64 14;
+  --info: 7 89 133;
+  --danger: 159 18 57;
   --scroll-arrow-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 6.6 5 3.6l3 3' fill='none' stroke='%236366f1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scroll-arrow-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.4 5 6.4l3-3' fill='none' stroke='%236366f1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scroll-arrow-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M6.6 2 3.6 5l3 3' fill='none' stroke='%236366f1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scroll-arrow-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.4 2l3 3-3 3' fill='none' stroke='%236366f1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
-[data-theme="dark"] {
+html[data-theme="dark"] {
   --background: 18 18 22;
   --foreground: 244 244 245;
   --card: 28 28 34;
@@ -62,13 +87,17 @@
   --input: 48 48 58;
   --ring: 129 140 248;
   --glow: 129 140 248;
+  --success: 110 231 183;
+  --warning: 252 211 77;
+  --info: 125 211 252;
+  --danger: 253 164 175;
   --scroll-arrow-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 6.6 5 3.6l3 3' fill='none' stroke='%23818cf8' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scroll-arrow-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.4 5 6.4l3-3' fill='none' stroke='%23818cf8' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scroll-arrow-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M6.6 2 3.6 5l3 3' fill='none' stroke='%23818cf8' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scroll-arrow-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.4 2l3 3-3 3' fill='none' stroke='%23818cf8' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
-[data-theme="midnight"] {
+html[data-theme="midnight"] {
   --background: 8 6 16;
   --foreground: 240 238 255;
   --card: 18 14 32;
@@ -90,13 +119,17 @@
   --input: 48 36 80;
   --ring: 167 139 250;
   --glow: 167 139 250;
+  --success: 110 231 183;
+  --warning: 252 211 77;
+  --info: 147 197 253;
+  --danger: 253 164 175;
   --scroll-arrow-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 6.6 5 3.6l3 3' fill='none' stroke='%23a78bfa' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scroll-arrow-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.4 5 6.4l3-3' fill='none' stroke='%23a78bfa' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scroll-arrow-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M6.6 2 3.6 5l3 3' fill='none' stroke='%23a78bfa' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scroll-arrow-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.4 2l3 3-3 3' fill='none' stroke='%23a78bfa' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
-[data-theme="haze"] {
+html[data-theme="haze"] {
   --background: 236 245 248;
   --foreground: 30 50 60;
   --card: 255 255 255;
@@ -118,6 +151,10 @@
   --input: 180 210 215;
   --ring: 20 184 166;
   --glow: 20 184 166;
+  --success: 6 95 70;
+  --warning: 146 64 14;
+  --info: 7 89 133;
+  --danger: 159 18 57;
   --scroll-arrow-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 6.6 5 3.6l3 3' fill='none' stroke='%230f9e94' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scroll-arrow-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.4 5 6.4l3-3' fill='none' stroke='%230f9e94' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scroll-arrow-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M6.6 2 3.6 5l3 3' fill='none' stroke='%230f9e94' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -125,32 +162,56 @@
 }
 
 /* Warm, paper-and-coffee palette (cream, apricot, honey, espresso, clay). */
-[data-theme="latte"] {
+html[data-theme="latte"] {
   --background: 241 232 191; /* #f1e8bf */
   --foreground: 73 54 48; /* #493630 */
   --card: 247 211 166; /* #f7d3a6 */
-  --card-foreground: 73 54 48;
-  --popover: 247 211 166;
-  --popover-foreground: 73 54 48;
+  --card-foreground: 73 54 48; /* #493630 */
+  --popover: 247 242 233; /* #f7f2e9 - ivory menus stand out above apricot cards */
+  --popover-foreground: 51 30 17; /* #331e11 */
   --primary: 104 60 37; /* #683c25 */
   --primary-foreground: 243 247 186; /* #f3f7ba */
   --primary-rgb: 104, 60, 37;
   --secondary: 214 174 147; /* #d6ae93 */
-  --secondary-foreground: 73 54 48;
+  --secondary-foreground: 51 30 17; /* #331e11 */
   --muted: 223 197 176; /* #dfc5b0 */
-  --muted-foreground: 104 60 37;
+  --muted-foreground: 105 65 44; /* #69412c */
   --accent: 233 188 122; /* #e9bc7a */
-  --accent-foreground: 73 54 48;
-  --destructive: 154 78 56; /* darkened clay (#c18971) for readable error text */
-  --destructive-foreground: 243 247 186;
+  --accent-foreground: 51 30 17; /* #331e11 */
+  --destructive: 134 57 39; /* #863927 - deep rust derived from clay #c18971 */
+  --destructive-foreground: 243 247 186; /* #f3f7ba */
+  /* Status accents are kept warm so alerts and badges never snap back to
+     default Tailwind greens/blues on the cream-and-espresso surfaces. */
+  --success: 85 84 35; /* #555423 - muted olive derived from #f3f7ba */
+  --warning: 115 69 19; /* #734513 - burnt honey derived from #e9bc7a */
+  --info: 90 74 58; /* #5a4a3a - warm taupe derived from #cdc5b2 */
+  --danger: 134 57 39; /* #863927 - deep rust */
   --border: 214 174 147; /* #d6ae93 */
   --input: 193 137 113; /* #c18971 */
-  --ring: 104 60 37;
-  --glow: 233 188 122;
+  --ring: 104 60 37; /* #683c25 */
+  --glow: 233 188 122; /* #e9bc7a */
   --scroll-arrow-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 6.6 5 3.6l3 3' fill='none' stroke='%23683c25' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scroll-arrow-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.4 5 6.4l3-3' fill='none' stroke='%23683c25' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scroll-arrow-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M6.6 2 3.6 5l3 3' fill='none' stroke='%23683c25' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scroll-arrow-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.4 2l3 3-3 3' fill='none' stroke='%23683c25' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  /* Merge source accents drawn from the Latte palette (coffee, honey, clay,
+     tan, rust, biscuit, olive, espresso) with matching readable text. */
+  --source-1: 104 60 37; /* #683c25 */
+  --source-1-fg: 243 247 186; /* #f3f7ba */
+  --source-2: 233 188 122; /* #e9bc7a */
+  --source-2-fg: 51 30 17; /* #331e11 */
+  --source-3: 193 137 113; /* #c18971 */
+  --source-3-fg: 51 30 17;
+  --source-4: 188 156 124; /* #bc9c7c */
+  --source-4-fg: 51 30 17;
+  --source-5: 134 57 39; /* #863927 */
+  --source-5-fg: 243 247 186;
+  --source-6: 213 195 153; /* #d5c399 */
+  --source-6-fg: 51 30 17;
+  --source-7: 85 84 35; /* #555423 */
+  --source-7-fg: 243 247 186;
+  --source-8: 51 30 17; /* #331e11 */
+  --source-8-fg: 243 247 186;
 }
 
 @theme inline {
@@ -173,6 +234,26 @@
   --color-border: rgb(var(--border));
   --color-input: rgb(var(--input));
   --color-ring: rgb(var(--ring));
+  --color-success: rgb(var(--success));
+  --color-warning: rgb(var(--warning));
+  --color-info: rgb(var(--info));
+  --color-danger: rgb(var(--danger));
+  --color-source-1: rgb(var(--source-1));
+  --color-source-1-fg: rgb(var(--source-1-fg));
+  --color-source-2: rgb(var(--source-2));
+  --color-source-2-fg: rgb(var(--source-2-fg));
+  --color-source-3: rgb(var(--source-3));
+  --color-source-3-fg: rgb(var(--source-3-fg));
+  --color-source-4: rgb(var(--source-4));
+  --color-source-4-fg: rgb(var(--source-4-fg));
+  --color-source-5: rgb(var(--source-5));
+  --color-source-5-fg: rgb(var(--source-5-fg));
+  --color-source-6: rgb(var(--source-6));
+  --color-source-6-fg: rgb(var(--source-6-fg));
+  --color-source-7: rgb(var(--source-7));
+  --color-source-7-fg: rgb(var(--source-7-fg));
+  --color-source-8: rgb(var(--source-8));
+  --color-source-8-fg: rgb(var(--source-8-fg));
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 0.25rem);
   --radius-sm: calc(var(--radius) - 0.5rem);
@@ -217,18 +298,18 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-[data-theme="haze"] body {
+html[data-theme="haze"] body {
   background-image:
     radial-gradient(ellipse 80% 50% at 20% -10%, rgba(20, 184, 166, 0.12), transparent),
     radial-gradient(ellipse 60% 40% at 80% 110%, rgba(56, 189, 248, 0.1), transparent);
 }
 
-[data-theme="midnight"] body {
+html[data-theme="midnight"] body {
   background-image:
     radial-gradient(ellipse 70% 40% at 50% -20%, rgba(167, 139, 250, 0.15), transparent);
 }
 
-[data-theme="latte"] body {
+html[data-theme="latte"] body {
   background-image:
     radial-gradient(ellipse 80% 50% at 15% -10%, rgba(233, 188, 122, 0.22), transparent),
     radial-gradient(ellipse 60% 40% at 85% 110%, rgba(193, 137, 113, 0.14), transparent);
@@ -392,6 +473,91 @@ body {
   box-shadow:
     0 0 0 2px rgb(var(--primary)),
     0 0 16px rgb(var(--primary) / 0.35);
+}
+
+/* Activity-log console (past papers): navy terminal by default, espresso
+   console on Latte so it belongs with the warm palette. */
+.console-log {
+  background-color: #0b1220;
+  color: #e2e8f0;
+}
+.console-log .console-muted {
+  color: #94a3b8;
+}
+html[data-theme="latte"] .console-log {
+  background-color: rgb(51 30 17); /* #331e11 */
+  color: rgb(247 242 233); /* #f7f2e9 */
+}
+html[data-theme="latte"] .console-log .console-muted {
+  color: rgb(213 195 153); /* #d5c399 */
+}
+
+/* ─── Toasts (Sonner) ───────────────────────────────────────────────────────
+   Sonner injects unlayered CSS with hard-coded white/mint light-theme
+   defaults. Wire its own CSS variables to the active app theme and override
+   the remaining hard-coded colours (close button, icons) with selectors more
+   specific than Sonner's. */
+html[data-theme] [data-sonner-toaster] {
+  --normal-bg: rgb(var(--popover));
+  --normal-bg-hover: rgb(var(--muted));
+  --normal-border: rgb(var(--border));
+  --normal-border-hover: rgb(var(--primary) / 0.55);
+  --normal-text: rgb(var(--popover-foreground));
+  --border-radius: 1rem;
+}
+html[data-theme] [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  box-shadow:
+    0 18px 40px -18px rgb(0 0 0 / 0.3),
+    0 5px 14px -8px rgb(0 0 0 / 0.18);
+  color: rgb(var(--popover-foreground));
+}
+html[data-theme] [data-sonner-toaster] [data-sonner-toast] [data-title] {
+  font-weight: 600;
+}
+html[data-theme] [data-sonner-toaster] [data-sonner-toast] [data-description] {
+  color: rgb(var(--muted-foreground));
+}
+html[data-theme] [data-sonner-toaster] [data-sonner-toast] [data-icon] {
+  color: rgb(var(--primary));
+}
+html[data-theme] [data-sonner-toaster] [data-sonner-toast][data-type="success"] [data-icon] {
+  color: rgb(var(--success));
+}
+html[data-theme] [data-sonner-toaster] [data-sonner-toast][data-type="error"] [data-icon] {
+  color: rgb(var(--danger));
+}
+html[data-theme] [data-sonner-toaster] [data-sonner-toast][data-type="warning"] [data-icon] {
+  color: rgb(var(--warning));
+}
+html[data-theme] [data-sonner-toaster] [data-sonner-toast][data-type="info"] [data-icon] {
+  color: rgb(var(--info));
+}
+html[data-theme] [data-sonner-toaster] [data-sonner-toast] [data-close-button] {
+  background: rgb(var(--popover));
+  border-color: rgb(var(--border));
+  color: rgb(var(--popover-foreground));
+  box-shadow: 0 3px 8px -2px rgb(0 0 0 / 0.22);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+html[data-theme] [data-sonner-toaster] [data-sonner-toast] [data-close-button]:hover,
+html[data-theme] [data-sonner-toaster] [data-sonner-toast]:hover [data-close-button]:hover {
+  background: rgb(var(--muted));
+  border-color: rgb(var(--primary) / 0.5);
+  color: rgb(var(--primary));
+}
+html[data-theme] [data-sonner-toaster] [data-sonner-toast] [data-button] {
+  background: rgb(var(--primary));
+  color: rgb(var(--primary-foreground));
+}
+html[data-theme] [data-sonner-toaster] [data-sonner-toast] [data-cancel] {
+  background: rgb(var(--muted));
+  color: rgb(var(--foreground));
+}
+html[data-theme] [data-sonner-toaster] .sonner-loading-bar {
+  background: rgb(var(--primary) / 0.55);
 }
 
 

@@ -154,18 +154,16 @@ function Chip({
   className,
 }: {
   children: React.ReactNode;
-  tone?: "default" | "primary" | "amber" | "emerald" | "rose" | "sky" | "muted";
+  tone?: "default" | "primary" | "warning" | "success" | "danger" | "info" | "muted";
   className?: string;
 }) {
   const tones: Record<string, string> = {
     default: "border-border/70 bg-muted/60 text-foreground/80",
     primary: "border-primary/30 bg-primary/10 text-primary",
-    amber:
-      "border-amber-600/40 bg-amber-50 text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200",
-    emerald:
-      "border-emerald-700/35 bg-emerald-50 text-emerald-900 dark:border-emerald-400/30 dark:bg-emerald-400/10 dark:text-emerald-200",
-    rose: "border-rose-600/35 bg-rose-50 text-rose-900 dark:border-rose-400/30 dark:bg-rose-400/10 dark:text-rose-200",
-    sky: "border-sky-700/35 bg-sky-50 text-sky-900 dark:border-sky-400/30 dark:bg-sky-400/10 dark:text-sky-200",
+    warning: "border-warning/30 bg-warning/10 text-warning",
+    success: "border-success/30 bg-success/10 text-success",
+    danger: "border-danger/30 bg-danger/10 text-danger",
+    info: "border-info/30 bg-info/10 text-info",
     muted: "border-transparent bg-muted/70 text-muted-foreground",
   };
   return (
@@ -280,7 +278,7 @@ function StatusPill({ item }: { item: QueueItem }) {
   }
   if (item.status === "done" && item.result) {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success">
         <CheckCircle2 className="h-3 w-3" />
         {item.result.documentCount > 1
           ? `${item.result.documentCount} papers detected`
@@ -291,7 +289,7 @@ function StatusPill({ item }: { item: QueueItem }) {
   if (item.status === "error") {
     const notCambridge = item.errorCode === "NOT_CAMBRIDGE";
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-danger">
         {notCambridge ? <ShieldCheck className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
         {notCambridge ? "Rejected · not Cambridge" : item.errorCode === "NO_QUESTIONS" ? "No questions found" : "Failed"}
       </span>
@@ -343,16 +341,16 @@ function QuestionCard({
               {q.marksEstimated && <span className="font-normal opacity-70">est.</span>}
             </Chip>
           )}
-          {q.isMcq && q.mcqAnswer && <Chip tone="emerald">Key: {q.mcqAnswer}</Chip>}
+          {q.isMcq && q.mcqAnswer && <Chip tone="success">Key: {q.mcqAnswer}</Chip>}
           {q.section && (
-            <Chip tone="sky">
+            <Chip tone="info">
               <BookOpen className="h-3 w-3" />
               {q.section}
             </Chip>
           )}
           {showGuidance &&
             tags.slice(0, 4).map((t) => (
-              <Chip key={t} tone="amber" className="font-mono text-[10px] uppercase tracking-wide">
+              <Chip key={t} tone="warning" className="font-mono text-[10px] uppercase tracking-wide">
                 {t}
               </Chip>
             ))}
@@ -394,7 +392,7 @@ function QuestionCard({
           {q.isMcq ? (
             <div className="flex items-center gap-3">
               <span className="text-xs uppercase tracking-wide text-muted-foreground">Answer</span>
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-base font-bold text-emerald-700 dark:text-emerald-300">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-success/15 text-base font-bold text-success">
                 {q.mcqAnswer || q.answer || "–"}
               </span>
               {showGuidance && q.guidance && (
@@ -412,8 +410,8 @@ function QuestionCard({
           )}
 
           {showGuidance && q.guidance && (
-            <div className="rounded-xl border border-amber-600/40 bg-amber-50 px-3.5 py-3 dark:border-amber-400/25 dark:bg-amber-400/[0.07]">
-              <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-800 dark:text-amber-200">
+            <div className="rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-3">
+              <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-warning">
                 <Info className="h-3.5 w-3.5" />
                 Guidance
               </div>
@@ -424,8 +422,8 @@ function QuestionCard({
           )}
 
           {showGuidance && q.extra && (
-            <div className="rounded-xl border border-sky-700/30 bg-sky-50 px-3.5 py-3 dark:border-sky-400/25 dark:bg-sky-400/[0.07]">
-              <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-800 dark:text-sky-200">
+            <div className="rounded-xl border border-info/30 bg-info/10 px-3.5 py-3">
+              <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-info">
                 <FileText className="h-3.5 w-3.5" />
                 Additional notes
               </div>
@@ -1227,9 +1225,9 @@ export default function MarkschemePage() {
                                 className={cn(
                                   "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-transform",
                                   it.status === "done"
-                                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                    ? "bg-success/15 text-success"
                                     : it.status === "error"
-                                      ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                                      ? "bg-danger/15 text-danger"
                                       : it.status === "extracting"
                                         ? "bg-primary/12 text-primary"
                                         : "bg-muted text-muted-foreground",
@@ -1256,8 +1254,8 @@ export default function MarkschemePage() {
                                   <span className="text-[11px] text-muted-foreground">{formatBytes(it.file.size)}</span>
                                 </div>
                                 {it.status === "error" && (
-                                  <div className="mt-2 rounded-lg border border-rose-500/25 bg-rose-500/[0.06] px-2.5 py-2">
-                                    <p className="text-xs font-medium leading-snug text-rose-700 dark:text-rose-300">
+                                  <div className="mt-2 rounded-lg border border-danger/25 bg-danger/[0.06] px-2.5 py-2">
+                                    <p className="text-xs font-medium leading-snug text-danger">
                                       {it.error}
                                     </p>
                                     {it.detail && (
@@ -1412,7 +1410,7 @@ export default function MarkschemePage() {
                       {modeLabel(doc.mode)}
                     </Chip>
                     {capGuidance && (
-                      <Chip tone="amber" className="text-[10px]">
+                      <Chip tone="warning" className="text-[10px]">
                         Guidance ×{doc.stats.withGuidance}
                       </Chip>
                     )}
@@ -1422,17 +1420,17 @@ export default function MarkschemePage() {
                       </Chip>
                     )}
                     {capMcq && (
-                      <Chip tone="emerald" className="text-[10px]">
+                      <Chip tone="success" className="text-[10px]">
                         MCQ key
                       </Chip>
                     )}
                     {capGroups && (
-                      <Chip tone="sky" className="text-[10px]">
+                      <Chip tone="info" className="text-[10px]">
                         {doc.groups.length} groups
                       </Chip>
                     )}
                     {capBundle && (
-                      <Chip tone="sky" className="text-[10px]">
+                      <Chip tone="info" className="text-[10px]">
                         Bundle ×{docs.length}
                       </Chip>
                     )}
@@ -1508,7 +1506,7 @@ export default function MarkschemePage() {
                 />
 
                 {doc?.stats.marksEstimated && capMarks && (
-                  <p className="flex items-start gap-1.5 rounded-xl border border-amber-600/40 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900 dark:border-amber-400/25 dark:bg-amber-400/[0.07] dark:text-amber-200">
+                  <p className="flex items-start gap-1.5 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed text-warning">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     Some marks in this file are estimated from flowing text — verify against the source before use.
                   </p>
@@ -1879,12 +1877,12 @@ function DocumentHeader({
   docTotal: number;
 }) {
   const m = doc.metadata;
-  const metaChips: { label: string; tone?: "primary" | "sky" | "emerald" | "amber" }[] = [];
+  const metaChips: { label: string; tone?: "primary" | "info" | "success" | "warning" }[] = [];
   if (m.code) metaChips.push({ label: m.code, tone: "primary" });
   if (m.session) metaChips.push({ label: m.session });
   if (m.level) metaChips.push({ label: m.level });
   if (m.paperTitle) metaChips.push({ label: `Paper: ${m.paperTitle}` });
-  if (m.maxMark != null) metaChips.push({ label: `Max mark ${m.maxMark}`, tone: "emerald" });
+  if (m.maxMark != null) metaChips.push({ label: `Max mark ${m.maxMark}`, tone: "success" });
   metaChips.push({ label: modeLabel(doc.mode) });
 
   const stats: { label: string; value: string }[] = [
@@ -1915,12 +1913,12 @@ function DocumentHeader({
                 {m.syllabusTitle || "Cambridge mark scheme"}
               </h2>
               {doc.kind === "mcq" && (
-                <Chip tone="emerald">
+                <Chip tone="success">
                   <ListChecks className="h-3 w-3" /> Multiple choice
                 </Chip>
               )}
               {docTotal > 1 && (
-                <Chip tone="sky">
+                <Chip tone="info">
                   Paper {docIndex + 1} of {docTotal}
                 </Chip>
               )}
@@ -1959,7 +1957,7 @@ function DocumentHeader({
         {(doc.warnings.length > 0 || (Boolean(item.result.identityInferred) && docTotal === 1)) && (
           <div className="mt-3 space-y-2">
             {item.result.identityInferred && docTotal === 1 && (
-              <p className="flex items-start gap-2 rounded-xl border border-sky-700/30 bg-sky-50 px-3 py-2 text-xs leading-relaxed text-sky-900 dark:border-sky-400/25 dark:bg-sky-400/[0.07] dark:text-sky-200">
+              <p className="flex items-start gap-2 rounded-xl border border-info/30 bg-info/10 px-3 py-2 text-xs leading-relaxed text-info">
                 <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 Cambridge identity was inferred from the mark scheme structure — the cover page or running header was
                 not present in this PDF.
@@ -1968,7 +1966,7 @@ function DocumentHeader({
             {doc.warnings.map((w, i) => (
               <p
                 key={i}
-                className="flex items-start gap-2 rounded-xl border border-amber-600/40 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:border-amber-400/25 dark:bg-amber-400/[0.07] dark:text-amber-200"
+                className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-xs leading-relaxed text-warning"
               >
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 {w}
@@ -2113,7 +2111,7 @@ function EmptyState({
         <Card className="border-border/60 bg-card/60">
           <CardContent className="p-4">
             <h3 className="flex items-center gap-2 text-sm font-semibold">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+              <CheckCircle2 className="h-4 w-4 text-success" />
               Supported mark scheme formats
             </h3>
             <ul className="mt-2.5 space-y-1.5 text-xs leading-relaxed text-muted-foreground">

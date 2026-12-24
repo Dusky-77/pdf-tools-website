@@ -72,15 +72,17 @@ const MAX_FILE_BYTES = 200 * 1024 * 1024;
 /** Thumbnail width in CSS pixels × DPR budget; small enough to stay cheap. */
 const THUMB_WIDTH = 144;
 
+/* Source accents are theme tokens (see globals.css): Tailwind hues on the
+   default themes, palette-matched coffee/honey/clay tones on Latte. */
 const SOURCE_COLORS = [
-  { dot: "bg-sky-500", badge: "bg-sky-600", bottom: "bg-sky-600/90 text-white" },
-  { dot: "bg-violet-500", badge: "bg-violet-600", bottom: "bg-violet-600/90 text-white" },
-  { dot: "bg-emerald-500", badge: "bg-emerald-600", bottom: "bg-emerald-600/90 text-white" },
-  { dot: "bg-amber-500", badge: "bg-amber-600", bottom: "bg-amber-600/90 text-white" },
-  { dot: "bg-rose-500", badge: "bg-rose-600", bottom: "bg-rose-600/90 text-white" },
-  { dot: "bg-cyan-600", badge: "bg-cyan-700", bottom: "bg-cyan-700/90 text-white" },
-  { dot: "bg-orange-500", badge: "bg-orange-600", bottom: "bg-orange-600/90 text-white" },
-  { dot: "bg-fuchsia-500", badge: "bg-fuchsia-600", bottom: "bg-fuchsia-600/90 text-white" },
+  { dot: "bg-source-1", badge: "bg-source-1", bottom: "bg-source-1/90", fg: "text-source-1-fg" },
+  { dot: "bg-source-2", badge: "bg-source-2", bottom: "bg-source-2/90", fg: "text-source-2-fg" },
+  { dot: "bg-source-3", badge: "bg-source-3", bottom: "bg-source-3/90", fg: "text-source-3-fg" },
+  { dot: "bg-source-4", badge: "bg-source-4", bottom: "bg-source-4/90", fg: "text-source-4-fg" },
+  { dot: "bg-source-5", badge: "bg-source-5", bottom: "bg-source-5/90", fg: "text-source-5-fg" },
+  { dot: "bg-source-6", badge: "bg-source-6", bottom: "bg-source-6/90", fg: "text-source-6-fg" },
+  { dot: "bg-source-7", badge: "bg-source-7", bottom: "bg-source-7/90", fg: "text-source-7-fg" },
+  { dot: "bg-source-8", badge: "bg-source-8", bottom: "bg-source-8/90", fg: "text-source-8-fg" },
 ];
 
 type Source = MergeSource & {
@@ -240,8 +242,9 @@ const PageCard = memo(function PageCard({
 
       <span
         className={cn(
-          "pointer-events-none absolute left-1.5 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-[10px] font-bold text-white shadow-sm",
-          color.badge
+          "pointer-events-none absolute left-1.5 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-[10px] font-bold shadow-sm",
+          color.badge,
+          color.fg
         )}
       >
         {sourceNumber}
@@ -273,7 +276,8 @@ const PageCard = memo(function PageCard({
       <div
         className={cn(
           "pointer-events-none flex items-center justify-center py-0.5 text-[10px] font-semibold",
-          color.bottom
+          color.bottom,
+          color.fg
         )}
       >
         {sourceNumber} · p{pageNumber}
@@ -560,8 +564,9 @@ const FileRow = memo(function FileRow({
       <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
         <span
           className={cn(
-            "flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md px-1 text-[10px] font-bold text-white shadow-sm",
-            color.badge
+            "flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md px-1 text-[10px] font-bold shadow-sm",
+            color.badge,
+            color.fg
           )}
           aria-hidden="true"
         >
@@ -1783,8 +1788,9 @@ export default function MergePage() {
                             key={idx}
                             title={`${s?.name ?? "file"} — page ${pageIndex + 1}`}
                             className={cn(
-                              "inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white",
-                              color.badge
+                              "inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold leading-none",
+                              color.badge,
+                              color.fg
                             )}
                           >
                             {n}·p{pageIndex + 1}
@@ -1928,8 +1934,9 @@ export default function MergePage() {
                       <div className="flex items-start gap-2.5">
                         <span
                           className={cn(
-                            "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-bold text-white",
-                            color.badge
+                            "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-bold",
+                            color.badge,
+                            color.fg
                           )}
                         >
                           {i + 1}
@@ -2021,8 +2028,9 @@ export default function MergePage() {
                           >
                             <span
                               className={cn(
-                                "flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-bold text-white",
-                                color.badge
+                                "flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-bold",
+                                color.badge,
+                                color.fg
                               )}
                             >
                               {i + 1}
