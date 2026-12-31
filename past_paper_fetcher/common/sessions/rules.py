@@ -1,3 +1,5 @@
+import re
+
 OLEVEL_CODES = {
     "2058",
     "2059",
@@ -55,7 +57,38 @@ def islamiyat_papers(yy):
     return ["11", "12", "21", "22"]
 
 
-def pakistan_papers(yy):
-    if yy <= 14:
-        return ["1", "2"]
-    return ["1", "2", "01", "02"]
+PST_0448_WINTER = {2013, 2020}
+PST_0448_WINTER_FROM = 2028
+PST_RESITS = {("0448", "s", 13), ("2059", "s", 13)}
+PST_UNAVAILABLE = {
+    ("0448", "s", 10): {("in", 2)},
+    ("0448", "s", 12): {("ms", 2)},
+    ("0448", "w", 13): {("in", 1), ("in", 2), ("qp", 2)},
+}
+
+
+def pakistan_components(code, season, yy, kind):
+    if kind == "in":
+        papers = [1, 2] if yy >= 15 else [2]
+    else:
+        papers = [1, 2]
+    gone = PST_UNAVAILABLE.get((code, season, yy), set())
+    out = [f"{p}" if kind == "ms" or yy <= 15 else f"0{p}" for p in papers if (kind, p) not in gone]
+    if (code, season, yy) in PST_RESITS:
+        out += ["42"] if kind == "in" else ["41", "42"]
+    return out
+
+
+def pakistan_aliases(name):
+    m = re.fullmatch(r"(\d{4}_[swm]\d{2}_(?:qp|ms|in)_)0?([12])\.pdf", name)
+    if m:
+        stem, p = m.groups()
+        out = [name, f"{stem}{p}.pdf", f"{stem}0{p}.pdf"]
+        if "_s13_ms_" in name:
+            out += [f"{stem}{p}_final.pdf", f"{stem}{p}_.pdf"]
+        if name.startswith("0448_s12_in_"):
+            out.append("0448_s12_qp_02insert.pdf")
+        return list(dict.fromkeys(out))
+    if name == "0448_s13_qp_41.pdf":
+        return [name, "0448_s13_qp_41[1].pdf"]
+    return [name]

@@ -382,16 +382,26 @@ def run(cfg: dict, work_dir: Path) -> int:
     for lf in logfiles:
         emit({"type": "logfile", "path": lf["path"], "text": lf["text"]})
 
-    emit(
-        {
-            "type": "done",
-            "outDirs": [root.name for root in out_roots],
-            "files": total_files,
-            "bytes": total_bytes,
-            "matched": matched_any,
-        }
-    )
-    return 0
+    return {
+        "outDirs": [root.name for root in out_roots],
+        "files": total_files,
+        "bytes": total_bytes,
+        "matched": matched_any,
+    }
+
+
+def _emit_run_log(work_dir: Path, log_path: Path) -> None:
+    """Send the full run log (created by common.logs.run_log) to the browser."""
+    try:
+        resolved = log_path.resolve()
+        if not resolved.is_file() or not _is_within(resolved, work_dir):
+            return
+        rel = resolved.relative_to(work_dir.resolve()).as_posix()
+        text = resolved.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return
+    if text.strip():
+        emit({"type": "logfile", "path": rel, "text": text})
 
 
 def main() -> int:
@@ -410,15 +420,27 @@ def main() -> int:
     real_stdout = sys.stdout
     real_stdout_ref = _REAL_STDOUT
     sys.stdout = _NDJSONLogWriter()  # type: ignore[assignment]
+    log_path: Path | None = None
     try:
-        run(cfg, work_dir)
-        try:
-            sys.stdout.flush()
-        except Exception:
-            pass
+        # Match the CLI's log/TXT feature: tee stdout, stderr and tracebacks into
+        # logs/fetch_<timestamp>.txt inside the throw-away work directory, then
+        # emit that file to the browser so it can be saved or added to the ZIP.
+        os.chdir(work_dir)
+        from common.logs import run_log  # noqa: E402
+
+        with run_log() as log_path:
+            result = run(cfg, work_dir)
+            try:
+                sys.stdout.flush()
+            except Exception:
+                pass
+        _emit_run_log(work_dir, log_path)
+        emit({"type": "done", **result})
         return 0
     except Exception as exc:  # noqa: BLE001 - surface a clean event + traceback
         traceback.print_exc(file=sys.stderr)
+        if log_path is not None:
+            _emit_run_log(work_dir, log_path)
         emit(
             {
                 "type": "error",

@@ -15,9 +15,9 @@ HEADERS = {
     "Upgrade-Insecure-Requests": "1",
 }
 
-WANT = {"qp", "ms"}
+WANT = {"ms","qp", "in", "i2", "in1", "in2"}
 # "in", "i2", "in1", "in2" (for 0460 inserts)
-# "qp", "ms", "qp"
+# "qp", "ms"
 
 # Sessions to skip completely for every subject (year, season)
 # season codes: "m" = March, "s" = May/June, "w" = Oct/Nov

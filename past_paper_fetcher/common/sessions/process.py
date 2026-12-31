@@ -10,7 +10,7 @@ from ..sources.xtremepapers import has_later_session
 from .checks import _probe_exists, session_already_done
 from .fabricate import _fabricate
 from .listed import _listed
-from .rules import MARCH_COMPONENTS
+from .rules import MARCH_COMPONENTS, PAKISTAN_STUDIES
 
 
 
@@ -81,6 +81,14 @@ def process_session(name, surl, code, year_from, year_to, dry_run, out_dir, pape
             for n, u in _fabricate(code, expected_season, expected_yy, papers):
                 merged.setdefault(n, u)
             pdfs = sorted(merged.items())
+    if code in PAKISTAN_STUDIES:
+        unique = {}
+        for n, u in pdfs + _fabricate(code, expected_season, expected_yy, papers):
+            if "insert" in n:
+                continue
+            m = re.search(r"_(qp|ms|in)_(\d+)", n)
+            unique.setdefault((m.group(1), int(m.group(2))) if m else n, (re.sub(r"(_\d+)_(?:final)?(?=\.pdf)", r"\1", n), u))
+        pdfs = sorted(unique.values())
     if not pdfs:
         print(f"{name}: no pdfs")
         return

@@ -1,6 +1,7 @@
+import json
 import re
 import sys
-from urllib.parse import unquote, urljoin
+from urllib.parse import quote, unquote, urljoin
 
 import time
 
@@ -28,7 +29,23 @@ _CHALLENGE_MARKERS = (
 )
 
 
+_REL_PATH = re.compile(r'''\\?"relPath\\?":\\?"((?:(?!\\?")[^"])+?\.pdf)\\?"''', re.I)
+
+
+def _listed_files(html):
+    out = []
+    for raw in _REL_PATH.findall(html):
+        try:
+            path = json.loads(f'"{raw}"')
+        except ValueError:
+            path = raw
+        out.append(f"{PASTPAPERS_CO_BASE}/api/file/caie/{quote(path)}?download=true")
+    return list(dict.fromkeys(out))
+
+
 def _to_download_url(pdf_url):
+    if "/api/file/" in pdf_url:
+        return pdf_url
     path = pdf_url.split(PASTPAPERS_CO_BASE, 1)[-1].lstrip("/")
     return f"{PASTPAPERS_CO_BASE}/api/file/{path}?download=1"
 
@@ -37,6 +54,7 @@ _KINDS = (
     ("question paper", "qp"),
     ("mark scheme", "ms"),
     ("examiner report", "er"),
+    ("insert", "in"),
 )
 
 _VARIANTS = ("11", "12", "13", "21", "22", "23")
@@ -51,7 +69,7 @@ def _normalize_name(raw, code=None):
         return None
     m = re.match(r"(\d{4})(?=\s|$)", text)
     code_s = m.group(1) if m and (code is None or m.group(1) == code) else code
-    year = re.search(r"\b(20\d{2})\b", text)
+    year = re.search(r"\b(20\d{2})\b", text[m.end():] if m else text)
     if not code_s or not year:
         return None
     sm = re.search(r"\b(june|jun|may)\b", text)
@@ -99,12 +117,11 @@ def _fetch_links(url, trace):
             f"{url} -----> HTTP 200 but anti-bot challenge page, not real content"
         )
         return []
-    soup = BeautifulSoup(r.text, "html.parser")
-    out = []
-    for a in soup.find_all("a", href=True):
-        href = a["href"]
-        if href.endswith(".pdf"):
-            out.append(urljoin(PASTPAPERS_CO_BASE, href))
+    out = _listed_files(r.text)
+    if not out:
+        for a in BeautifulSoup(r.text, "html.parser").find_all("a", href=True):
+            if a["href"].endswith(".pdf"):
+                out.append(urljoin(PASTPAPERS_CO_BASE, a["href"]))
     if not out:
         trace.append(
             f"{url} -----> HTTP 200, 0 pdf links, page length {len(r.text)} chars"
@@ -123,7 +140,7 @@ def _discover_slug(code, level, trace):
         return _slug_cache[key]
     slug = None
     try:
-        r = http_get(f"{PASTPAPERS_CO_BASE}/caie/{level}", attempts=3, headers=HEADERS, timeout=30)
+        r = requests.get(f"{PASTPAPERS_CO_BASE}/caie/{level}", headers=HEADERS, timeout=30)
         if r.status_code == 200:
             for a in BeautifulSoup(r.text, "html.parser").find_all("a", href=True):
                 m = re.search(rf"/caie/{re.escape(level)}/([^/?#]*-{code})/?$", a["href"])
@@ -173,7 +190,7 @@ def get_session_files(code, year, season):
                     break
     by_name = {}
     for link in links:
-        raw = unquote(link.split("/")[-1])
+        raw = unquote(link.split("?")[0].split("/")[-1])
         url = _to_download_url(link)
         by_name[raw] = url
         norm = _normalize_name(raw, code)

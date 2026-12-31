@@ -1,6 +1,8 @@
+import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from common.constants import DEFAULT_NAMING, NAMING_MODES
+from common.logs import run_log
 from subjects.accounting import igcse as acc_igcse
 from subjects.accounting import olevel as acc_olevel
 from subjects.accounting import alevel as acc_alevel
@@ -239,6 +241,7 @@ def _run_one(code, name, module, opts):
         return code, True, None
     except Exception as e:
         print(f"========== FAILED {code}: {e} ==========")
+        traceback.print_exc()
         return code, False, str(e)
 
 
@@ -274,4 +277,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    with run_log():
+        main()

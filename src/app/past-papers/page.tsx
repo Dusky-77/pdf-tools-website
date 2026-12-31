@@ -792,6 +792,22 @@ export default function PastPapersPage() {
     }
   };
 
+  const downloadLog = () => {
+    const fullLog = logFiles.find((file) => {
+      const name = file.path.split("/").pop() ?? "";
+      return name.startsWith("fetch_") && name.toLowerCase().endsWith(".txt");
+    });
+    const text =
+      fullLog?.text ??
+      (logs.length > 0 ? `${logs.map((entry) => entry.line).join("\n")}\n` : "");
+    if (!text.trim()) return;
+    const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19);
+    const filename =
+      fullLog?.path.split("/").pop() ?? `past-papers-log-${stamp}.txt`;
+    saveAs(new Blob([text], { type: "text/plain;charset=utf-8" }), filename);
+    toast.success("Activity log saved as .txt");
+  };
+
   // ---------------------------------------------------------------------
   // Derived views
   // ---------------------------------------------------------------------
@@ -1153,7 +1169,9 @@ export default function PastPapersPage() {
                 <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
                   Examiner reports and inserts exist only for some subjects and
                   series; unavailable files are simply skipped and listed in{" "}
-                  <span className="font-mono">missing.log</span>.
+                  <span className="font-mono">missing.log</span>. A full run log
+                  is also saved as a <span className="font-mono">.txt</span> file
+                  you can download or find in the ZIP.
                 </p>
               </div>
             </CardContent>
@@ -1600,17 +1618,30 @@ export default function PastPapersPage() {
                         <ChevronDown className="h-3.5 w-3.5" />
                       </motion.span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void copyLog()}
-                      disabled={logs.length === 0}
-                      data-tooltip="Copy the activity log"
-                      aria-label="Copy activity log"
-                      className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                      Copy
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={downloadLog}
+                        disabled={logs.length === 0 && logFiles.length === 0}
+                        data-tooltip="Download the full run log as a .txt file"
+                        aria-label="Download activity log as .txt"
+                        className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span className="font-mono">.txt</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void copyLog()}
+                        disabled={logs.length === 0}
+                        data-tooltip="Copy the activity log"
+                        aria-label="Copy activity log"
+                        className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy
+                      </button>
+                    </div>
                   </div>
 
                   <AnimatedCollapse

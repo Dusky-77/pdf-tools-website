@@ -1,5 +1,5 @@
 from ..config.settings import BASE, SESSION_TO_SKIP_FOR_ALL_SUBJECTS
-from .rules import MARCH_FIRST_YEAR, NO_MARCH
+from .rules import MARCH_FIRST_YEAR, NO_MARCH, PST_0448_WINTER, PST_0448_WINTER_FROM
 
 
 def get_sessions(subject_path, extra_sessions=None, year_from=None, year_to=None, code=None):
@@ -20,6 +20,9 @@ def get_sessions(subject_path, extra_sessions=None, year_from=None, year_to=None
         if year >= MARCH_FIRST_YEAR and code not in NO_MARCH:
             candidates.insert(0, (f"{year}-March", "march", "m"))
 
+        if code == "0448" and year < PST_0448_WINTER_FROM and year not in PST_0448_WINTER:
+            candidates = [c for c in candidates if c[2] != "w"]
+
         for name, slug, season in candidates:
             if (year, season) in skip:
                 continue
@@ -31,7 +34,11 @@ def get_sessions(subject_path, extra_sessions=None, year_from=None, year_to=None
 
     if extra_sessions:
         for name, full in extra_sessions:
-            if full not in seen:
+            at = next((i for i, (n, _) in enumerate(sessions) if n == name), None)
+            if at is not None:
+                sessions[at] = (name, full)
+                seen.add(full)
+            elif full not in seen and not (year_from and year_to and not year_from <= int(name[:4]) <= year_to):
                 # Also respect skip list for extra sessions when year/season can be parsed
                 y = None
                 season = None

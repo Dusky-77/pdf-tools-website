@@ -1,6 +1,7 @@
 from ..config.session_variants import SESSION_VARIANTS
 from ..download.downloader import download_one
 from ..files.naming import output_name
+from .rules import PAKISTAN_STUDIES
 
 
 
@@ -17,6 +18,8 @@ def _probe_exists(code, season, yy, papers, folder, naming):
         for v in variants[:2]:
             cands.append(f"{code}_{season}{yy}_qp_{p}{v}.pdf")
     cands = cands[:4]
+    if code in PAKISTAN_STUDIES:
+        cands = [f"{code}_{season}{yy}_qp_01.pdf", f"{code}_{season}{yy}_qp_02.pdf"]
     for n in cands:
         if download_one(n, f"https://dummy/{n}", folder, code, None, naming).startswith("get"):
             return True

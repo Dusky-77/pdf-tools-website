@@ -1,6 +1,6 @@
 from ..config.session_variants import SESSION_VARIANTS
 from ..config.settings import WANT
-from .rules import ISLAMIYAT, MARCH_COMPONENTS, PAKISTAN_STUDIES, islamiyat_papers, pakistan_papers
+from .rules import ISLAMIYAT, MARCH_COMPONENTS, PAKISTAN_STUDIES, islamiyat_papers, pakistan_components
 
 
 def _fabricate(code, season, expected_yy, papers):
@@ -39,19 +39,14 @@ def _fabricate_base(code, season, expected_yy, papers):
             pdfs.append((fname, f"https://dummy/{fname}"))
         return list(dict.fromkeys(pdfs))
     if code in PAKISTAN_STUDIES:
-        for kind in kinds:
-            for pn in pakistan_papers(yy):
-                fname = f"{code}_{season}{expected_yy}_{kind}_{pn}.pdf"
-                pdfs.append((fname, f"https://dummy/{fname}"))
+        for kind in ("qp", "ms", "in"):
+            if kind in WANT:
+                for pn in pakistan_components(code, season, yy, kind):
+                    fname = f"{code}_{season}{expected_yy}_{kind}_{pn}.pdf"
+                    pdfs.append((fname, f"https://dummy/{fname}"))
         if "er" in WANT:
             fname = f"{code}_{season}{expected_yy}_er.pdf"
             pdfs.append((fname, f"https://dummy/{fname}"))
-        # Inserts for Pakistan Studies (0448 / 2059)
-        # Common patterns: in_01 / in_02 and older in_1 / in_2
-        if "in" in WANT or "in1" in WANT or "in2" in WANT:
-            for pn in ("01", "02", "1", "2"):
-                fname = f"{code}_{season}{expected_yy}_in_{pn}.pdf"
-                pdfs.append((fname, f"https://dummy/{fname}"))
         return list(dict.fromkeys(pdfs))
     if season == "m" and code in MARCH_COMPONENTS:
         allowed = {str(p) for p in papers}

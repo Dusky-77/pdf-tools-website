@@ -2,6 +2,7 @@ import os
 import re
 import sys
 import time
+from datetime import date
 from urllib.parse import quote
 
 from ..config.settings import BASE, DELAY, HEADERS
@@ -9,6 +10,7 @@ from ..config.subjects_bestexamhelp import BESTEXAMHELP_SUBJECTS
 from ..config.urls import DYNAMICOPERS_BASE
 from ..files.naming import output_name
 from ..net.http import get as http_get
+from ..sessions.rules import PAKISTAN_STUDIES, pakistan_aliases
 from ..sources.bestexamhelp import find_file as beh_find
 from ..sources.cambridgeassistant import find_file as ca_find
 from ..sources.pastpapers_co import find_file as ppco_find
@@ -51,6 +53,24 @@ def download_one(name, url, folder, code, only_source=None, naming="technical"):
     save_name = output_name(name, naming)
     if _safe_save_name(save_name) is None or _safe_save_name(name) is None:
         return "bad  unsafe filename rejected"
+    names = pakistan_aliases(name) if code in PAKISTAN_STUDIES else [name]
+    result = f"bad  {save_name}"
+    for alias in names:
+        result = _download_as(
+            alias,
+            url if alias == name else "",
+            save_name,
+            folder,
+            code,
+            only_source,
+            naming,
+        )
+        if not result.startswith("bad"):
+            break
+    return result
+
+
+def _download_as(name, url, save_name, folder, code, only_source, naming):
     path = folder / save_name
     if path.exists() and path.stat().st_size > 2000:
         return f"skip {save_name}"
@@ -130,8 +150,12 @@ def download_one(name, url, folder, code, only_source=None, naming="technical"):
         # 3) Recent years only: year/month upload folders (2025+)
         #    Newer dynamicpapers uploads under /uploads/YYYY/MM/
         if year >= 2025:
+            first = (year, {"m": 3, "s": 6, "w": 10}[season.lower()])
+            today = date.today()
             for y in (year, year + 1):
                 for mo in ("11", "10", "09", "12", "08", "07", "06"):
+                    if not first <= (y, int(mo)) <= (today.year, today.month):
+                        continue
                     base = f"https://dynamicpapers.com/wp-content/uploads/{y}/{mo}"
                     if _try_url(f"{base}/{name}?dl=1", path, "dynamic", status_out=status):
                         _record_dynamic_success()

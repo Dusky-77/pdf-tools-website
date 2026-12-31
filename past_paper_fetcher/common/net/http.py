@@ -1,11 +1,13 @@
 import ipaddress
 import socket
+import threading
 import time
 from urllib.parse import urljoin, urlparse
 
 import requests
 
 TRANSIENT = {429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527}
+_local = threading.local()
 
 # Web hardening: the fetcher runs on a public server, so every URL it follows
 # (including redirects) must stay on the public internet. The original CLI
@@ -16,6 +18,12 @@ _MAX_REDIRECTS = 6
 
 def is_transient(status):
     return status in TRANSIENT
+
+
+def _session():
+    if not hasattr(_local, "session"):
+        _local.session = requests.Session()
+    return _local.session
 
 
 def _ensure_public_url(url):
@@ -42,7 +50,7 @@ def _request_following_public_redirects(url, **kwargs):
     current = url
     for _ in range(_MAX_REDIRECTS + 1):
         _ensure_public_url(current)
-        r = requests.get(current, allow_redirects=False, **kwargs)
+        r = _session().get(current, allow_redirects=False, **kwargs)
         location = r.headers.get("location") if r.status_code in (301, 302, 303, 307, 308) else None
         if not location:
             return r
